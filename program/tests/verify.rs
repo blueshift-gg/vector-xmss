@@ -65,9 +65,9 @@ fn initialize_checks_pda() {
     // Shared with sdk/ts/test/xmss.test.ts.
     assert_eq!(
         vector.to_string(),
-        "GFkLBSuwd7s57X6rcsz4Y5Xh2Ew66CK7cQxKvX9yvyYX"
+        "wNwx7zjap1pSsTDpNBXpv1C5zbBm8nmCnfsw5gT3Gvq"
     );
-    assert_eq!(bump, 254);
+    assert_eq!(bump, 253);
     let receiver = Address::new_from_array([9; 32]);
     let withdraw = create_withdraw_subinstruction(&XMSS, &identity, &receiver, 1234);
     let passthrough =
@@ -87,8 +87,8 @@ fn initialize_checks_pda() {
             None
         ),
         [
-            27, 77, 220, 94, 248, 253, 52, 35, 248, 119, 103, 241, 104, 35, 201, 213, 46, 191, 189,
-            147, 203, 156, 199, 156, 181, 141, 241, 91, 140, 64, 205, 57
+            126, 140, 10, 95, 154, 226, 118, 190, 227, 240, 68, 116, 90, 82, 36, 4, 82, 168, 244,
+            174, 236, 162, 253, 248, 89, 135, 128, 227, 216, 78, 228, 244
         ],
     );
     let accounts = [

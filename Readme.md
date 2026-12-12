@@ -3,11 +3,11 @@
 A [Vector](https://github.com/blueshift-gg/vector) account controlled by a hash-based key that signs 256 times: post-quantum security from a hash function alone, with far fewer key changes than [Winternitz](https://github.com/blueshift-gg/vector-winternitz). Verified onchain by [`solana-xmss`](https://github.com/blueshift-gg/solana-xmss), a generalized XMSS tree of DKKW25 one-time keys. It is not compatible with RFC 8391.
 
 > [!WARNING]
-> Unaudited, and not deployed. The program ID is a placeholder.
+> Unaudited, and not deployed.
 
 | | |
 |---|---|
-| Program ID | `DYXnVKwsUcbwMqiCSoQK8tJeYyRRPn9A8eCx4iw9aG9P` |
+| Program ID | `xmssJw63Hfa9EfEjaWf4ukGsBp2XNRYoMeyxQb1HmFt` |
 | Identity | 45 bytes: the 41-byte public key, then the lowest leaf that may sign next |
 | Signature | 1,037 bytes |
 | Next key | 45 bytes, in every `Verify` |

@@ -10,8 +10,7 @@
 use pinocchio::error::ProgramError;
 use solana_address::declare_id;
 
-// A placeholder until the program has its deployment key.
-declare_id!("DYXnVKwsUcbwMqiCSoQK8tJeYyRRPn9A8eCx4iw9aG9P");
+declare_id!("xmssJw63Hfa9EfEjaWf4ukGsBp2XNRYoMeyxQb1HmFt");
 
 /// Length of a public key.
 pub const PUBLIC_KEY_LEN: usize = 41;
