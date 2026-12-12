@@ -1,5 +1,4 @@
-//! The XMSS verifier for Vector accounts: its address, its lengths, its
-//! errors, and the identity of a key.
+//! The SDK of the XMSS verifier for Vector accounts.
 //!
 //! A key signs once per leaf of its tree. The identity is the key and the
 //! lowest leaf that may sign next, and every advance carries the one after

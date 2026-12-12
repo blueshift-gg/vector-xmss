@@ -17,7 +17,7 @@ use solana_vector_sdk::{
 };
 use solana_vector_testing::{
     account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
-    refs, NONCE,
+    NONCE,
 };
 use solana_vector_xmss_sdk::{identity as xmss_identity, signer, XmssError, ID as XMSS};
 use solana_xmss::{self as xmss, hazmat};
@@ -183,7 +183,7 @@ fn advance_rejects_replay_wrong_key_and_malformed_signatures() {
         expected_advanced_data(message, &XMSS, &identity, &xmss_identity(&public_key, 1));
     let result = process_transaction(
         &mollusk,
-        &refs(&advance),
+        &advance,
         &[(vector, account.clone())],
         &[
             Check::success(),
@@ -197,7 +197,7 @@ fn advance_rejects_replay_wrong_key_and_malformed_signatures() {
     advanced.data = expected.clone();
     process_transaction(
         &mollusk,
-        &refs(&advance),
+        &advance,
         &[(vector, advanced)],
         &[
             Check::err(XmssError::LeafUsed.into()),
@@ -215,7 +215,7 @@ fn advance_rejects_replay_wrong_key_and_malformed_signatures() {
         changed.data[offset] ^= 1;
         process_transaction(
             &mollusk,
-            &refs(&advance),
+            &advance,
             &[(vector, changed.clone())],
             &[
                 Check::err(error),
@@ -252,7 +252,7 @@ fn advance_rejects_replay_wrong_key_and_malformed_signatures() {
         );
         process_transaction(
             &mollusk,
-            &refs(&invalid),
+            &invalid,
             &[(vector, account.clone())],
             &[
                 Check::err(error),
@@ -322,7 +322,7 @@ fn advance_binds_and_authorizes_withdrawal() {
     );
     process_transaction(
         &mollusk,
-        &[&advance[0], &advance[1], &changed],
+        [&advance[0], &advance[1], &changed],
         &accounts,
         &[
             Check::err(ProgramError::MissingRequiredSignature),
@@ -335,7 +335,7 @@ fn advance_binds_and_authorizes_withdrawal() {
         expected_advanced_data(message, &XMSS, &identity, &xmss_identity(&public_key, 2));
     process_transaction(
         &mollusk,
-        &[&advance[0], &advance[1], &passthrough],
+        [&advance[0], &advance[1], &passthrough],
         &accounts,
         &[
             Check::success(),
@@ -388,12 +388,7 @@ fn advance_at(
     );
     // The account is named by the first key, whichever key it holds now.
     let (vector, _) = find_vector_pda(&XMSS, identity);
-    let result = process_transaction(
-        &mollusk(),
-        &refs(&advance),
-        &[(vector, account.clone())],
-        &[],
-    );
+    let result = process_transaction(&mollusk(), &advance, &[(vector, account.clone())], &[]);
     let after = result.resulting_accounts[0].1.clone();
     (result.program_result, after, message)
 }
@@ -535,7 +530,7 @@ fn tampered_signature_fields_are_rejected_and_leave_the_account_unchanged() {
         );
         process_transaction(
             &mollusk,
-            &refs(&advance),
+            &advance,
             &[(vector, account.clone())],
             &[
                 Check::err(error),
@@ -595,7 +590,7 @@ fn wrong_length_next_key_or_signature_is_invalid_instruction_data() {
         }
         process_transaction(
             &mollusk,
-            &[&invalid, &advance[1]],
+            [&invalid, &advance[1]],
             &[(vector, account.clone())],
             &[
                 Check::err(ProgramError::InvalidInstructionData),
@@ -633,7 +628,7 @@ fn a_verify_without_a_next_key_is_refused() {
     assert_eq!(advance[0].data[0], 0);
     process_transaction(
         &mollusk(),
-        &refs(&advance),
+        &advance,
         &[(vector, account.clone())],
         &[
             Check::err(ProgramError::InvalidInstructionData),
@@ -663,7 +658,7 @@ fn an_account_of_a_key_of_another_length_never_signs() {
         );
         process_transaction(
             &mollusk(),
-            &refs(&advance),
+            &advance,
             &[(vector, account.clone())],
             &[
                 Check::err(ProgramError::InvalidAccountData),
@@ -722,7 +717,7 @@ fn a_leaf_signs_once_and_the_last_leaf_must_rotate() {
             )],
             None,
         );
-        let result = process_transaction(&mollusk, &refs(&advance), &account(next_leaf), &[]);
+        let result = process_transaction(&mollusk, &advance, &account(next_leaf), &[]);
         (
             result.program_result,
             result.resulting_accounts[0].1.data.clone(),
@@ -808,7 +803,7 @@ fn the_sdk_signers_spend_one_after_the_other() {
         let expected = expected_advanced_data(executed.next_nonce, &XMSS, &first.identity, holds);
         accounts = process_transaction(
             &mollusk,
-            &refs(&executed.instructions),
+            &executed.instructions,
             &accounts,
             &[
                 Check::success(),

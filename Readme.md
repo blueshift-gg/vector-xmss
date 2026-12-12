@@ -1,10 +1,5 @@
 # XMSS for Vector
 
-[![mainnet](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-xmss/badges/mainnet.json)](https://github.com/blueshift-gg/vector-xmss/actions/workflows/badges.yml)
-[![devnet](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-xmss/badges/devnet.json)](https://github.com/blueshift-gg/vector-xmss/actions/workflows/badges.yml)
-[![audit](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-xmss/badges/audit.json)](https://github.com/blueshift-gg/vector-xmss/actions/workflows/badges.yml)
-[![formal verification](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-xmss/badges/formal-verification.json)](https://github.com/blueshift-gg/vector-xmss/actions/workflows/badges.yml)
-
 A [Vector](https://github.com/blueshift-gg/vector) account controlled by a hash-based key that signs 256 times: post-quantum security from a hash function alone, with far fewer key changes than [Winternitz](https://github.com/blueshift-gg/vector-winternitz). Verified onchain by [`solana-xmss`](https://github.com/blueshift-gg/solana-xmss), a generalized XMSS tree of DKKW25 one-time keys. It is not compatible with RFC 8391.
 
 > [!WARNING]
@@ -49,7 +44,7 @@ const { instructions } = await execute({ signers: [{ signer, nonce }], feePayer,
 
 The account is always named by the *first* key. Sign with a persistent signer that records a leaf as used before it signs: `SigningKey` of `solana-xmss`, or of `@blueshift-gg/solana-xmss/signer`. Bring it up to the account first, with `requireNextLeafAtLeast`.
 
-A `Verify` is too large for a legacy transaction. It needs a [V1 transaction](https://github.com/blueshift-gg/vector/blob/master/docs/protocol.md#transactions), which the SDK builds by default.
+A `Verify` is too large for a legacy transaction. It needs a [V1 transaction](https://solana.com/upgrades/larger-transaction-sizes), which the SDK builds by default.
 
 `initialize` creates the account, and everything else that is the same for every verifier is in the [Vector Readme](https://github.com/blueshift-gg/vector#use-it).
 
@@ -69,7 +64,7 @@ Every `Verify` carries what the account holds next: the same key at the leaf aft
 - **Only ever rebroadcast.** If a transaction fails, expires or is dropped, send the same bytes again. Never sign a changed or refreshed one with the same leaf.
 - **Save before you sign.** Persist the leaf counter before a signature leaves the signer. Never sign from a lost or restored record.
 - **Don't let it expire.** With every other scheme, set an expiry. Here, an expired signature has used up its leaf, and strands the account. Use none, or a generous one. The price is that a transaction nobody landed can be sent later.
-- **One transaction in flight.** Never sign over two nonces at once, such as the vector's own and a [nonce account](https://github.com/blueshift-gg/vector/blob/master/docs/signing.md#run-transactions-in-parallel)'s.
+- **One transaction in flight.** Never sign over two nonces at once, such as the vector's own and a nonce account's.
 - **Sign last** among several signers. If another's nonce moves first, the transaction is void and its leaf is spent.
 - **Use fresh keys.** The program accepts any next key, including an old one, which would reopen every leaf it used, and a malformed one locks the account.
 - **Closing gives up the address.** Anyone can create the account again, and it starts over at its first key and leaf 0. Only a signer that kept its record of used leaves may sign for it.
@@ -87,9 +82,6 @@ idl.json    the IDL, read from the SDK by Codama
 ```sh
 cargo build-sbf --arch v0 --manifest-path program/Cargo.toml
 cargo test --workspace
-
-# The exact bytes that are deployed, in Docker.
-solana-verify build --library-name vector_xmss
 ```
 
 The tests run this program with Vector's, through Vector's [test harness](https://github.com/blueshift-gg/vector/tree/master/crates/testing).
