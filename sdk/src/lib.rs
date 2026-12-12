@@ -5,11 +5,15 @@
 //! lowest leaf that may sign next, and every advance carries the one after
 //! it: see [`identity`]. A signature is over the SHA-256 of
 //! `"vector:" || message`.
-#![no_std]
+#![cfg_attr(not(feature = "client"), no_std)]
 
 use pinocchio::error::ProgramError;
 use solana_address::declare_id;
+#[cfg(feature = "client")]
+use solana_vector_sdk::{signed_hash, SignError, VectorSigner};
 
+#[cfg(feature = "idl")]
+codama::codama_program!(name = "vector-xmss");
 declare_id!("xmssJw63Hfa9EfEjaWf4ukGsBp2XNRYoMeyxQb1HmFt");
 
 /// Length of a public key.
@@ -34,11 +38,20 @@ pub fn identity(public_key: &[u8; PUBLIC_KEY_LEN], next_leaf: u32) -> [u8; IDENT
 
 /// The program's own errors, as `ProgramError::Custom(code)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "idl", derive(codama::CodamaErrors))]
 #[repr(u32)]
 pub enum XmssError {
     /// The signature's leaf has signed before.
+    #[cfg_attr(
+        feature = "idl",
+        codama(error("The signature's leaf has signed before"))
+    )]
     LeafUsed,
     /// The tree's last leaf signed, and the key was not replaced.
+    #[cfg_attr(
+        feature = "idl",
+        codama(error("The tree's last leaf signed, and the key was not replaced"))
+    )]
     TreeExhausted,
 }
 
@@ -47,3 +60,50 @@ impl From<XmssError> for ProgramError {
         ProgramError::Custom(error as u32)
     }
 }
+
+/// The signer of the account whose first public key was `first_key`, for
+/// everything in `solana-vector-sdk`. `next` is the [`identity`] of what signs
+/// after this: the same key with the leaf after the one `sign` uses, or
+/// another key with 0.
+///
+/// `sign` signs the 32-byte digest it is given. Use a signer that records each
+/// leaf as used before it returns, such as `solana_xmss`'s `SigningKey`,
+/// brought up to the account's leaf first. The signature spends its leaf even
+/// if the transaction never lands: send the same one again, and never sign
+/// another message with that leaf.
+#[cfg(feature = "client")]
+pub fn signer<'a>(
+    first_key: &[u8; PUBLIC_KEY_LEN],
+    next: &[u8; IDENTITY_LEN],
+    mut sign: impl FnMut(&[u8; 32]) -> Result<[u8; SIGNATURE_LEN], SignError> + 'a,
+) -> VectorSigner<'a> {
+    VectorSigner {
+        next_key: next.to_vec(),
+        ..VectorSigner::new(ID, &identity(first_key, 0), move |message| {
+            Ok(sign(&signed_hash(message))?.to_vec())
+        })
+    }
+}
+
+/// The instruction, as the IDL has it: `solana_vector_sdk::execute` builds it.
+#[allow(dead_code)]
+#[cfg_attr(feature = "idl", derive(codama::CodamaInstructions))]
+#[repr(u8)]
+enum Instruction {
+    /// Check that the account's key signed `message`. Vector's `Advance`, later
+    /// in the transaction, checks that the message is that transaction.
+    #[cfg_attr(
+        feature = "idl",
+        codama(account(name = "vector", docs = "The vector account, which stores the key")),
+        codama(account(
+            name = "message",
+            docs = "The message, as an address: no account is there"
+        ))
+    )]
+    Verify {
+        /// What signs after this, which the account stores.
+        next_key: [u8; 45],
+        signature: [u8; 1037],
+    } = 1,
+}
+const _: () = assert!(size_of::<Instruction>() == 1 + IDENTITY_LEN + SIGNATURE_LEN);

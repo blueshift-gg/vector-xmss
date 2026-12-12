@@ -1,5 +1,10 @@
 # XMSS for Vector
 
+[![mainnet](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-xmss/badges/mainnet.json)](https://github.com/blueshift-gg/vector-xmss/actions/workflows/badges.yml)
+[![devnet](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-xmss/badges/devnet.json)](https://github.com/blueshift-gg/vector-xmss/actions/workflows/badges.yml)
+[![audit](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-xmss/badges/audit.json)](https://github.com/blueshift-gg/vector-xmss/actions/workflows/badges.yml)
+[![formal verification](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/blueshift-gg/vector-xmss/badges/formal-verification.json)](https://github.com/blueshift-gg/vector-xmss/actions/workflows/badges.yml)
+
 A [Vector](https://github.com/blueshift-gg/vector) account controlled by a hash-based key that signs 256 times: post-quantum security from a hash function alone, with far fewer key changes than [Winternitz](https://github.com/blueshift-gg/vector-winternitz). Verified onchain by [`solana-xmss`](https://github.com/blueshift-gg/solana-xmss), a generalized XMSS tree of DKKW25 one-time keys. It is not compatible with RFC 8391.
 
 > [!WARNING]
@@ -16,35 +21,37 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by a hash-
 
 ## Use it
 
-A key is a tree of 256 leaves, and each leaf signs once. `identity` makes what the account stores:
+A key is a tree of 256 leaves, and each leaf signs once. `identity` / `xmssNextKey` is what the account stores next: the same key, at the leaf after the one that signs now.
 
 ```rust
-use solana_vector_xmss_sdk::{identity, ID as XMSS};
+use solana_vector_sdk::{execute, Options};
 
-let first = identity(&public_key, 0);
-let signer = AdvanceSigner {
-    // The same key, at the leaf after the one that signs now.
-    next_key: &identity(&public_key, key.next_leaf() + 1),
-    ..AdvanceSigner::new(&XMSS, &first)
-};
+let next = solana_vector_xmss_sdk::identity(&public_key, key.next_leaf() + 1);
+let mut signer = solana_vector_xmss_sdk::signer(&first_public_key, &next, |digest| {
+    Ok(key.sign(digest)?.to_bytes())
+});
+let executed = execute(
+    &mut [signer.at(nonce)],
+    &fee_payer,
+    &instructions,
+    &Options::default(),
+)?;
 ```
 
 ```ts
-import { XMSS, xmssIdentity, xmssNextKey, signMessageXmss } from "@blueshift-gg/vector/xmss";
+import { execute } from "@blueshift-gg/vector";
+import { xmssSigner, xmssNextKey } from "@blueshift-gg/vector/xmss";
 
-const advance = signAdvanceInstructions(
-  { verifier: XMSS, identity: xmssIdentity(firstPublicKey), nonce, nextKey: xmssNextKey(publicKey, signer.nextLeaf() + 1) },
-  (message) => signMessageXmss(signer, message),
-  [],
-  [passthrough]
-);
+const next = xmssNextKey(publicKey, key.nextLeaf() + 1);
+const signer = xmssSigner(firstPublicKey, next, (digest) => key.sign(digest).toBytes());
+const { instructions } = await execute({ signers: [{ signer, nonce }], feePayer, instructions: actions });
 ```
 
-The identity is always the *first* key at leaf 0, which the address comes from. Sign with a persistent signer that records a leaf as used before it signs: `SigningKey` of `solana-xmss`, or of `@blueshift-gg/solana-xmss/signer`. Bring it up to the account first, with `requireNextLeafAtLeast`.
+The account is always named by the *first* key. Sign with a persistent signer that records a leaf as used before it signs: `SigningKey` of `solana-xmss`, or of `@blueshift-gg/solana-xmss/signer`. Bring it up to the account first, with `requireNextLeafAtLeast`.
 
 A `Verify` is too large for a legacy transaction. It needs a [V1 transaction](https://github.com/blueshift-gg/vector/blob/master/docs/protocol.md#transactions), which the SDK builds by default.
 
-`passthrough` is what the account does. Creating an account, and everything else that is the same for every verifier, is in the [Vector Readme](https://github.com/blueshift-gg/vector#use-it).
+`initialize` creates the account, and everything else that is the same for every verifier is in the [Vector Readme](https://github.com/blueshift-gg/vector#use-it).
 
 ## Rotation
 
@@ -73,12 +80,16 @@ A permanently failing transaction can't be repaired by signing another. Simulate
 
 ```text
 program/    the verifier: one `verify` function on solana-vector-verifier
-sdk/        solana-vector-xmss-sdk: its address and lengths, which the program uses too
+sdk/        solana-vector-xmss-sdk: its address, lengths and signer. The program takes its ID from here
+idl.json    the IDL, read from the SDK by Codama
 ```
 
 ```sh
 cargo build-sbf --arch v0 --manifest-path program/Cargo.toml
 cargo test --workspace
+
+# The exact bytes that are deployed, in Docker.
+solana-verify build --library-name vector_xmss
 ```
 
 The tests run this program with Vector's, through Vector's [test harness](https://github.com/blueshift-gg/vector/tree/master/crates/testing).

@@ -11,14 +11,15 @@ use solana_address::Address;
 use solana_program_error::ProgramError;
 use solana_vector_sdk::{
     advance_message, create_advance_instructions, create_initialize_instruction,
-    create_passthrough_instruction, create_withdraw_subinstruction, find_vector_pda, AdvanceSigner,
-    PassthroughSigner, VectorAccount, ID as PROGRAM_ID,
+    create_passthrough_instruction, create_withdraw_instruction, execute, find_vector_pda,
+    signed_hash, AdvanceSigner, Options, PassthroughSigner, VectorAccount, VectorSigner,
+    ID as PROGRAM_ID,
 };
 use solana_vector_testing::{
     account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
-    refs, signed_hash, NONCE,
+    refs, NONCE,
 };
-use solana_vector_xmss_sdk::{identity as xmss_identity, XmssError, ID as XMSS};
+use solana_vector_xmss_sdk::{identity as xmss_identity, signer, XmssError, ID as XMSS};
 use solana_xmss::{self as xmss, hazmat};
 
 /// Vector and this verifier, as built.
@@ -69,7 +70,8 @@ fn initialize_checks_pda() {
     );
     assert_eq!(bump, 253);
     let receiver = Address::new_from_array([9; 32]);
-    let withdraw = create_withdraw_subinstruction(&XMSS, &identity, &receiver, 1234);
+    let withdraw =
+        create_withdraw_instruction(&find_vector_pda(&XMSS, &identity).0, &receiver, 1234);
     let passthrough =
         create_passthrough_instruction(&[PassthroughSigner::vector(&XMSS, &identity)], &[withdraw]);
     assert_eq!(
@@ -278,7 +280,8 @@ fn advance_binds_and_authorizes_withdrawal() {
         (vector, account.clone()),
         (receiver, Account::new(1_000_000, 0, &Address::default())),
     ];
-    let withdraw = create_withdraw_subinstruction(&XMSS, &identity, &receiver, 3_000_000);
+    let withdraw =
+        create_withdraw_instruction(&find_vector_pda(&XMSS, &identity).0, &receiver, 3_000_000);
     let passthrough =
         create_passthrough_instruction(&[PassthroughSigner::vector(&XMSS, &identity)], &[withdraw]);
     // The advance names the leaf after the one that signs it.
@@ -311,7 +314,8 @@ fn advance_binds_and_authorizes_withdrawal() {
     );
 
     // The signature must bind the downstream action, not just the nonce.
-    let changed_withdraw = create_withdraw_subinstruction(&XMSS, &identity, &receiver, 4_000_000);
+    let changed_withdraw =
+        create_withdraw_instruction(&find_vector_pda(&XMSS, &identity).0, &receiver, 4_000_000);
     let changed = create_passthrough_instruction(
         &[PassthroughSigner::vector(&XMSS, &identity)],
         &[changed_withdraw],
@@ -756,4 +760,62 @@ fn a_leaf_signs_once_and_the_last_leaf_must_rotate() {
         data,
         expected_advanced_data(message, &XMSS, &identity, &xmss_identity(&next_bytes, 0))
     );
+}
+
+/// What a client runs: the SDK's signer, through `execute`. The second leaf
+/// signs at the nonce the first leaves, before the first has landed.
+#[test]
+fn the_sdk_signers_spend_one_after_the_other() {
+    let mollusk = mollusk();
+    let mut state = 7;
+    let key = hazmat::SecretKey::generate(fill(&mut state)).unwrap();
+    let public = key.verifying_key().to_bytes();
+    let mut randomness = [1, 2];
+    let [one, two] = &mut randomness;
+    let mut first = signer(&public, &xmss_identity(&public, 1), |digest| {
+        Ok(key.sign_at(0, digest, fill(one))?.to_bytes())
+    });
+    let mut second = signer(&public, &xmss_identity(&public, 2), |digest| {
+        Ok(key.sign_at(1, digest, fill(two))?.to_bytes())
+    });
+    let vector = first.address();
+    let (receiver, payer) = (Address::new_unique(), Address::new_unique());
+    let withdraw = [create_withdraw_instruction(&vector, &receiver, 1_000_000)];
+    let run = |signer: &mut VectorSigner, nonce| {
+        execute(
+            &mut [signer.at(nonce)],
+            &payer,
+            &withdraw,
+            &Options::default(),
+        )
+        .unwrap()
+    };
+    let one = run(&mut first, NONCE);
+    let two = run(&mut second, one.next_nonce);
+
+    let account = build_vector_account(
+        NONCE,
+        &XMSS,
+        &first.identity,
+        rent() + 5_000_000,
+        &first.identity,
+    );
+    let mut accounts = vec![
+        (vector, account),
+        (receiver, Account::new(1_000_000, 0, &Address::default())),
+    ];
+    for (executed, holds) in [(one, &first.next_key), (two, &second.next_key)] {
+        let expected = expected_advanced_data(executed.next_nonce, &XMSS, &first.identity, holds);
+        accounts = process_transaction(
+            &mollusk,
+            &refs(&executed.instructions),
+            &accounts,
+            &[
+                Check::success(),
+                Check::account(&vector).data(&expected).build(),
+            ],
+        )
+        .resulting_accounts;
+    }
+    assert_eq!(accounts[1].1.lamports, 3_000_000);
 }
