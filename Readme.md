@@ -17,7 +17,7 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by a hash-
 | Signature | 1,037 bytes |
 | Next key | 45 bytes, in every `Verify` |
 | The key signs | the SHA-256 of `"vector:" \|\| message` |
-| Compute units | 38.0K, with the `Advance` |
+| Compute units | 37.8K, with the `Advance` |
 
 ## Use it
 
