@@ -21,8 +21,8 @@ A key is a tree of 256 leaves, and each leaf signs once. `identity` / `xmssNextK
 ```rust
 use solana_vector_sdk::{execute, Options};
 
-let next = solana_vector_xmss_sdk::identity(&public_key, key.next_leaf() + 1);
-let mut signer = solana_vector_xmss_sdk::signer(&first_public_key, &next, |digest| {
+let next = vector_xmss::identity(&public_key, key.next_leaf() + 1);
+let mut signer = vector_xmss::signer(&first_public_key, &next, |digest| {
     Ok(key.sign(digest)?.to_bytes())
 });
 let executed = execute(
@@ -75,7 +75,7 @@ A permanently failing transaction can't be repaired by signing another. Simulate
 
 ```text
 program/    the verifier: one `verify` function on solana-vector-verifier
-sdk/        solana-vector-xmss-sdk: its address, lengths and signer. The program takes its ID from here
+sdk/        vector-xmss: its address, lengths and signer. The program takes its ID from here
 idl.json    the IDL, read from the SDK by Codama
 ```
 

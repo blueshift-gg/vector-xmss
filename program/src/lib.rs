@@ -17,8 +17,8 @@ pinocchio::program_entrypoint!(process_instruction);
 pinocchio::no_allocator!();
 pinocchio::nostd_panic_handler!();
 
-pub use solana_vector_xmss_sdk::ID;
-use solana_vector_xmss_sdk::{XmssError, PUBLIC_KEY_LEN, SIGNATURE_LEN};
+pub use vector_xmss::ID;
+use vector_xmss::{XmssError, PUBLIC_KEY_LEN, SIGNATURE_LEN};
 
 // The lengths clients build with are the keys' own.
 const _: () = assert!(PUBLIC_KEY_LEN == solana_xmss::PUBLIC_KEY_LEN);

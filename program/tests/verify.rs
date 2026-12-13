@@ -17,12 +17,12 @@ use solana_vector_testing::{
     account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
     unsigned, Key, NONCE,
 };
-use solana_vector_xmss_sdk::{identity as xmss_identity, signer, XmssError, ID as XMSS};
 use solana_xmss::{self as xmss, hazmat};
+use vector_xmss::{identity as xmss_identity, signer, XmssError, ID as XMSS};
 
 /// Vector and this verifier, as built.
 fn mollusk() -> Mollusk {
-    let mut mollusk = Mollusk::new(&XMSS, "../target/deploy/vector_xmss");
+    let mut mollusk = Mollusk::new(&XMSS, "../target/deploy/vector_xmss_program");
     load_vector(&mut mollusk);
     mollusk
 }

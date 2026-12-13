@@ -1,5 +1,5 @@
 [package]
-name = "solana-vector-xmss-sdk"
+name = "vector-xmss"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
