@@ -19,7 +19,7 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by a hash-
 A key is a tree of 256 leaves, and each leaf signs once. `identity` / `xmssNextKey` is what the account stores next: the same key, at the leaf after the one that signs now.
 
 ```rust
-use vector_sdk::{execute, Options};
+use vector_signer::{execute, Options};
 
 let next = vector_xmss::identity(&public_key, key.next_leaf() + 1);
 let mut signer = vector_xmss::signer(&first_public_key, &next, |digest| {
@@ -74,7 +74,7 @@ A permanently failing transaction can't be repaired by signing another. Simulate
 ## This repository
 
 ```text
-program/    the verifier: one `verify` function on vector-verifier
+program/    the verifier: one `verify` function on vector-interface
 sdk/        vector-xmss: its address, lengths and signer. The program takes its ID from here
 idl.json    the IDL, read from the SDK by Codama
 ```
