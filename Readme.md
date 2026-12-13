@@ -19,7 +19,7 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by a hash-
 A key is a tree of 256 leaves, and each leaf signs once. `identity` / `xmssNextKey` is what the account stores next: the same key, at the leaf after the one that signs now.
 
 ```rust
-use solana_vector_sdk::{execute, Options};
+use blueshift_vector_sdk::{execute, Options};
 
 let next = vector_xmss::identity(&public_key, key.next_leaf() + 1);
 let mut signer = vector_xmss::signer(&first_public_key, &next, |digest| {

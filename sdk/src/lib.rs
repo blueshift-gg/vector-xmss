@@ -6,10 +6,10 @@
 //! `"vector:" || message`.
 #![cfg_attr(not(feature = "client"), no_std)]
 
+#[cfg(feature = "client")]
+use blueshift_vector_sdk::{signed_hash, SignError, VectorSigner};
 use pinocchio::error::ProgramError;
 use solana_address::declare_id;
-#[cfg(feature = "client")]
-use solana_vector_sdk::{signed_hash, SignError, VectorSigner};
 
 #[cfg(feature = "idl")]
 codama::codama_program!(name = "vector-xmss");
@@ -61,7 +61,7 @@ impl From<XmssError> for ProgramError {
 }
 
 /// The signer of the account whose first public key was `first_key`, for
-/// everything in `solana-vector-sdk`. `next` is the [`identity`] of what signs
+/// everything in `blueshift-vector-sdk`. `next` is the [`identity`] of what signs
 /// after this: the same key with the leaf after the one `sign` uses, or
 /// another key with 0.
 ///
@@ -82,7 +82,7 @@ pub fn signer<'a>(
     .with_next_key(next)
 }
 
-/// The instruction, as the IDL has it: `solana_vector_sdk::execute` builds it.
+/// The instruction, as the IDL has it: `blueshift_vector_sdk::execute` builds it.
 #[allow(dead_code)]
 #[cfg_attr(feature = "idl", derive(codama::CodamaInstructions))]
 #[repr(u8)]
