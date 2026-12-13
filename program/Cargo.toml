@@ -17,7 +17,6 @@ vector-verifier = { workspace = true }
 vector-xmss = { workspace = true }
 
 [dev-dependencies]
-blueshift-vector-sdk = { workspace = true }
 mollusk-svm = "0.16.0"
 solana-account = "4.3.1"
 solana-address = { workspace = true }
@@ -26,6 +25,7 @@ solana-program-error = "3.0"
 solana-winternitz = { version = "0.3.0", features = ["sign"] }
 solana-xmss = { version = "0.1.0", features = ["sign"] }
 tempfile = "3"
+vector-sdk = { workspace = true }
 vector-testing = { workspace = true }
 vector-xmss = { workspace = true, features = ["client"] }
 
