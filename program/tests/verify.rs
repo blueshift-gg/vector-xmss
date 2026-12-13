@@ -13,11 +13,11 @@ use solana_vector_sdk::{
     create_withdraw_instruction, execute, find_vector_pda, signed_hash, Options, VectorAccount,
     VectorSigner, ID as PROGRAM_ID,
 };
-use solana_vector_testing::{
+use solana_xmss::{self as xmss, hazmat};
+use vector_testing::{
     account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
     unsigned, Key, NONCE,
 };
-use solana_xmss::{self as xmss, hazmat};
 use vector_xmss::{identity as xmss_identity, signer, XmssError, ID as XMSS};
 
 /// Vector and this verifier, as built.
