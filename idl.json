@@ -18,41 +18,32 @@
             "isWritable": false,
             "isSigner": false,
             "docs": [
-              "The vector account, which stores the key"
+              "The vector account, which stores the identity"
             ]
           },
           {
             "kind": "instructionAccountNode",
-            "name": "message",
+            "name": "digest",
             "isWritable": false,
             "isSigner": false,
             "docs": [
-              "The message, as an address: no account is there"
+              "The digest, as an address: no account is there"
+            ]
+          },
+          {
+            "kind": "instructionAccountNode",
+            "name": "next",
+            "isWritable": false,
+            "isSigner": false,
+            "docs": [
+              "The identity of the key and the leaf after the signature's, as an address: no account is there"
             ]
           }
         ],
         "arguments": [
           {
             "kind": "instructionArgumentNode",
-            "name": "discriminator",
-            "defaultValueStrategy": "omitted",
-            "type": {
-              "kind": "numberTypeNode",
-              "format": "u8",
-              "endian": "le"
-            },
-            "defaultValue": {
-              "kind": "numberValueNode",
-              "number": 1
-            },
-            "display": {
-              "kind": "structFieldDisplayNode",
-              "skip": "always"
-            }
-          },
-          {
-            "kind": "instructionArgumentNode",
-            "name": "nextKey",
+            "name": "key",
             "type": {
               "kind": "arrayTypeNode",
               "item": {
@@ -62,7 +53,23 @@
               },
               "count": {
                 "kind": "fixedCountNode",
-                "value": 45
+                "value": 41
+              }
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "lowest",
+            "type": {
+              "kind": "arrayTypeNode",
+              "item": {
+                "kind": "numberTypeNode",
+                "format": "u8",
+                "endian": "le"
+              },
+              "count": {
+                "kind": "fixedCountNode",
+                "value": 4
               }
             }
           },
@@ -82,13 +89,6 @@
               }
             }
           }
-        ],
-        "discriminators": [
-          {
-            "kind": "fieldDiscriminatorNode",
-            "name": "discriminator",
-            "offset": 0
-          }
         ]
       }
     ],
@@ -98,12 +98,6 @@
         "name": "leafUsed",
         "code": 0,
         "message": "The signature's leaf has signed before"
-      },
-      {
-        "kind": "errorNode",
-        "name": "treeExhausted",
-        "code": 1,
-        "message": "The tree's last leaf signed, and the key was not replaced"
       }
     ]
   }
