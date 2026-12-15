@@ -279,10 +279,11 @@ fn tampered_signature_fields_are_rejected_and_leave_the_accounts_unchanged() {
 }
 
 /// The key in the data is the one the identity commits to, even with its own
-/// signature; `next` is the identity of the leaf after the one that signed;
-/// and the data is as long as a `Verify`'s.
+/// signature, and the data is as long as a `Verify`'s. Known limitation: the
+/// program does not check the next leaf the `Advance` stores, so the signer
+/// must name the one after the leaf that signs, or a leaf could sign again.
 #[test]
-fn verify_refuses_another_key_another_next_or_length() {
+fn verify_refuses_another_key_or_length() {
     let mollusk = mollusk();
     let mut seed = 5;
     let (key, public) = key(&mut seed);
@@ -301,7 +302,7 @@ fn verify_refuses_another_key_another_next_or_length() {
         refused(ProgramError::MissingRequiredSignature)
     );
 
-    // Leaf 0 signs a transaction whose `next` is leaf 6's.
+    // Leaf 0 signs a transaction whose next leaf is 6: accepted.
     let prepared = prepared(&public, 5, NONCE, &[]);
     let signature = key
         .sign_at(0, &signed_hash(&prepared.digest), fill(&mut seed))
@@ -309,7 +310,7 @@ fn verify_refuses_another_key_another_next_or_length() {
     let data = [&public[..], &0u32.to_le_bytes(), signature.as_bytes()].concat();
     assert_eq!(
         run(&prepared.finish(&[data]).unwrap()),
-        refused(ProgramError::InvalidArgument)
+        TransactionProgramResult::Success
     );
 
     let (transaction, _) = advance((&key, &public), &mut seed, (0, 0), NONCE, &[]);

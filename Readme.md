@@ -48,7 +48,7 @@ A `Verify` is too large for a legacy transaction. It needs a [V1 transaction](ht
 
 ## Rotation
 
-Every `Verify` carries the key, the lowest leaf the account commits to, and the signature. Every `Advance` names what the account holds next, and the message covers it: the same key, at the leaf after the one that signed. The verifier reads it through the instructions sysvar, the one account of its own, and accepts nothing else. A signer may skip leaves. Sign the last leaf only with a `Migrate` to another key: after it, the key never signs again.
+Every `Verify` carries the key, the lowest leaf the account commits to, and the signature. Every `Advance` names what the account holds next, and the message covers it: the same key, at the leaf after the one that signed. The SDK names it; the program does not check it, so never name a leaf that has signed. A signer may skip leaves. Sign the last leaf only with a `Migrate` to another key: after it, the key never signs again.
 
 | Code | Name | |
 |---|---|---|

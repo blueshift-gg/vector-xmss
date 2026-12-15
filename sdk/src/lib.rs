@@ -10,7 +10,7 @@ use solana_address::declare_id;
 #[cfg(feature = "client")]
 use {
     solana_nostd_sha256::hashv,
-    vector_signer::{signed_hash, SignError, VectorSigner, INSTRUCTIONS_SYSVAR},
+    vector_signer::{signed_hash, SignError, VectorSigner},
 };
 
 #[cfg(feature = "idl")]
@@ -77,7 +77,6 @@ pub fn signer<'a>(
         },
     )
     .with_next(identity(public_key, leaf + 1))
-    .with_accounts(vec![INSTRUCTIONS_SYSVAR])
 }
 
 /// Check that the key the identity commits to signed `digest` at a leaf no
@@ -95,10 +94,6 @@ pub fn signer<'a>(
     codama(account(
         name = "digest",
         docs = "The digest, as an address: no account is there"
-    )),
-    codama(account(
-        name = "instructions_sysvar",
-        docs = "To read the identity of the key and the leaf after the signature's, which the Advance stores"
     ))
 )]
 struct Verify {

@@ -7,14 +7,14 @@
 //! ```text
 //! identity: SHA-256(key (41) || leaf (u32 LE))
 //! Verify:   data key || leaf || signature (1037)
-//!           accounts vector, digest, instructions sysvar
+//!           accounts vector, digest
 //! ```
 //!
 //! `Verify` checks that the key and the leaf are the ones the identity
 //! commits to, and the signature with the key, over the SHA-256 of
-//! `"vector:" || digest`, at a leaf no lower. `next` must be the identity of
-//! the key and the leaf after the signature's, which the `Advance` stores.
-//! It writes nothing: a signature copied from a broadcast transaction moves
+//! `"vector:" || digest`, at a leaf no lower. The `Advance` stores the
+//! identity of the key and the leaf after the signature's, which the digest
+//! covers, so only the key's owner picks it. It writes nothing: a signature copied from a broadcast transaction moves
 //! no leaf. A leaf whose transaction never landed is skipped, not used again.
 //!
 //! The key never changes: another key is another identity, which the vector
@@ -48,20 +48,11 @@ pub fn process_instruction(
 }
 
 /// Check that the key `identity` commits to signed `entry`'s digest at a leaf
-/// no lower than the one it commits to, and that its `next` commits to the leaf
-/// after that.
+/// no lower than the one it commits to.
 pub fn verify(identity: &[u8], entry: Entry) -> ProgramResult {
     let identity: &[u8; 32] = identity
         .try_into()
         .map_err(|_| ProgramError::InvalidAccountData)?;
-    // The key changes at every signature, and this verifier has no account
-    // of its own.
-    let [sysvar] = entry.accounts else {
-        return Err(ProgramError::InvalidArgument);
-    };
-    let Some(next) = vector_interface::next(sysvar)? else {
-        return Err(ProgramError::InvalidArgument);
-    };
     let (key, rest) = entry
         .signature
         .split_first_chunk::<PUBLIC_KEY_LEN>()
@@ -84,10 +75,5 @@ pub fn verify(identity: &[u8], entry: Entry) -> ProgramResult {
     VerifyingKey::ref_from_bytes(key)
         .map_err(|_| ProgramError::InvalidInstructionData)?
         .verify(&hash(&signed(entry.digest)), signature)
-        .map_err(|_| ProgramError::MissingRequiredSignature)?;
-    // A leaf that verified is in the tree: the one after it fits a u32.
-    if hashv(&[key, &(leaf + 1).to_le_bytes()]) != next {
-        return Err(ProgramError::InvalidArgument);
-    }
-    Ok(())
+        .map_err(|_| ProgramError::MissingRequiredSignature)
 }

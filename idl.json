@@ -29,15 +29,6 @@
             "docs": [
               "The digest, as an address: no account is there"
             ]
-          },
-          {
-            "kind": "instructionAccountNode",
-            "name": "instructionsSysvar",
-            "isWritable": false,
-            "isSigner": false,
-            "docs": [
-              "To read the identity of the key and the leaf after the signature's, which the Advance stores"
-            ]
           }
         ],
         "arguments": [
