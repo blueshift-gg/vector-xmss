@@ -7,7 +7,7 @@
 //! ```text
 //! identity: SHA-256(key (41) || leaf (u32 LE))
 //! Verify:   data key || leaf || signature (1037)
-//!           accounts vector, digest, next
+//!           accounts vector, digest, instructions sysvar
 //! ```
 //!
 //! `Verify` checks that the key and the leaf are the ones the identity
@@ -56,7 +56,10 @@ pub fn verify(identity: &[u8], entry: Entry) -> ProgramResult {
         .map_err(|_| ProgramError::InvalidAccountData)?;
     // The key changes at every signature, and this verifier has no account
     // of its own.
-    let (Some(next), []) = (entry.next, entry.accounts) else {
+    let [sysvar] = entry.accounts else {
+        return Err(ProgramError::InvalidArgument);
+    };
+    let Some(next) = vector_interface::next(sysvar)? else {
         return Err(ProgramError::InvalidArgument);
     };
     let (key, rest) = entry
@@ -83,7 +86,7 @@ pub fn verify(identity: &[u8], entry: Entry) -> ProgramResult {
         .verify(&hash(&signed(entry.digest)), signature)
         .map_err(|_| ProgramError::MissingRequiredSignature)?;
     // A leaf that verified is in the tree: the one after it fits a u32.
-    if hashv(&[key, &(leaf + 1).to_le_bytes()]) != *next {
+    if hashv(&[key, &(leaf + 1).to_le_bytes()]) != next {
         return Err(ProgramError::InvalidArgument);
     }
     Ok(())

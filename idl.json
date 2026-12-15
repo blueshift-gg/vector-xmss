@@ -32,11 +32,11 @@
           },
           {
             "kind": "instructionAccountNode",
-            "name": "next",
+            "name": "instructionsSysvar",
             "isWritable": false,
             "isSigner": false,
             "docs": [
-              "The identity of the key and the leaf after the signature's, as an address: no account is there"
+              "To read the identity of the key and the leaf after the signature's, which the Advance stores"
             ]
           }
         ],

@@ -9,9 +9,8 @@ use pinocchio::error::ProgramError;
 use solana_address::declare_id;
 #[cfg(feature = "client")]
 use {
-    solana_address::Address,
     solana_nostd_sha256::hashv,
-    vector_signer::{signed_hash, SignError, VectorSigner},
+    vector_signer::{signed_hash, SignError, VectorSigner, INSTRUCTIONS_SYSVAR},
 };
 
 #[cfg(feature = "idl")]
@@ -77,7 +76,8 @@ pub fn signer<'a>(
             Ok([&key[..], &lowest.to_le_bytes(), &signature[..]].concat())
         },
     )
-    .with_next(Address::new_from_array(identity(public_key, leaf + 1)))
+    .with_next(identity(public_key, leaf + 1))
+    .with_accounts(vec![INSTRUCTIONS_SYSVAR])
 }
 
 /// Check that the key the identity commits to signed `digest` at a leaf no
@@ -97,8 +97,8 @@ pub fn signer<'a>(
         docs = "The digest, as an address: no account is there"
     )),
     codama(account(
-        name = "next",
-        docs = "The identity of the key and the leaf after the signature's, as an address: no account is there"
+        name = "instructions_sysvar",
+        docs = "To read the identity of the key and the leaf after the signature's, which the Advance stores"
     ))
 )]
 struct Verify {

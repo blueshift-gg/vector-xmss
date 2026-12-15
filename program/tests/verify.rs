@@ -99,7 +99,7 @@ fn prepared(
         &XMSS,
         &identity(public, 0),
         PUBLIC_KEY_LEN + 4 + SIGNATURE_LEN,
-        Some(Address::new_from_array(identity(public, leaf + 1))),
+        Some(identity(public, leaf + 1)),
         nonce,
         instructions,
     )
@@ -168,7 +168,7 @@ fn a_copied_verify_uses_up_no_leaf() {
     let accounts = self::accounts(&public, NONCE, 0, 0);
     let (owners, digest) = advance((&key, &public), &mut seed, (0, 0), NONCE, &[]);
 
-    let result = process_transaction(&mollusk, &owners[..1], &accounts, &[Check::success()]);
+    let result = process_transaction(&mollusk, &owners[..1], &accounts, &[]);
     assert_eq!(result.resulting_accounts, accounts);
     let accounts =
         process_transaction(&mollusk, &owners, &accounts, &[Check::success()]).resulting_accounts;

@@ -8,21 +8,20 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by a hash-
 | | |
 |---|---|
 | Program ID | `xmssJw63Hfa9EfEjaWf4ukGsBp2XNRYoMeyxQb1HmFt` |
-| Identity | 45 bytes: the 41-byte public key, then the lowest leaf that may sign next |
+| Identity | the SHA-256 of the 41-byte public key and the lowest leaf that may sign next (u32 LE) |
 | Signature | 1,037 bytes |
-| Next key | 45 bytes, in every `Verify` |
+| Next identity | 32 bytes, in every `Advance` |
 | The key signs | the SHA-256 of `"vector:" \|\| message` |
-| Compute units | 37.8K, with the `Advance` |
+| Compute units | 38.5K, with the `Advance` |
 
 ## Use it
 
-A key is a tree of 256 leaves, and each leaf signs once. `identity` / `xmssNextKey` is what the account stores next: the same key, at the leaf after the one that signs now.
+A key is a tree of 256 leaves, and each leaf signs once. `lowest` is the lowest leaf the account lets sign, and `leaf` the one that signs now, no lower: the account then lets the leaf after it sign next.
 
 ```rust
 use vector_signer::{execute, Options};
 
-let next = vector_xmss::identity(&public_key, key.next_leaf() + 1);
-let mut signer = vector_xmss::signer(&first_public_key, &next, |digest| {
+let mut signer = vector_xmss::signer(&public_key, lowest, leaf, |digest| {
     Ok(key.sign(digest)?.to_bytes())
 });
 let executed = execute(
@@ -35,14 +34,13 @@ let executed = execute(
 
 ```ts
 import { execute } from "@blueshift-gg/vector";
-import { xmssSigner, xmssNextKey } from "@blueshift-gg/vector/xmss";
+import { xmssSigner } from "@blueshift-gg/vector/xmss";
 
-const next = xmssNextKey(publicKey, key.nextLeaf() + 1);
-const signer = xmssSigner(firstPublicKey, next, (digest) => key.sign(digest).toBytes());
+const signer = xmssSigner(publicKey, lowest, leaf, (digest) => key.sign(digest).toBytes());
 const { instructions } = await execute({ signers: [{ signer, nonce }], feePayer, instructions: actions });
 ```
 
-The account is always named by the *first* key. Sign with a persistent signer that records a leaf as used before it signs: `SigningKey` of `solana-xmss`, or of `@blueshift-gg/solana-xmss/signer`. Bring it up to the account first, with `requireNextLeafAtLeast`.
+The account is named by the key it was created with: after a `Migrate`, give the signer its address with `atAddress` / `with_address`. Sign with a persistent signer that records a leaf as used before it signs: `SigningKey` of `solana-xmss`, or of `@blueshift-gg/solana-xmss/signer`. Bring it up to the account first, with `requireNextLeafAtLeast`.
 
 A `Verify` is too large for a legacy transaction. It needs a [V1 transaction](https://solana.com/upgrades/larger-transaction-sizes), which the SDK builds by default.
 
@@ -50,12 +48,11 @@ A `Verify` is too large for a legacy transaction. It needs a [V1 transaction](ht
 
 ## Rotation
 
-Every `Verify` carries what the account holds next: the same key at the leaf after the one that signed, or another key at leaf 0. Nothing else is accepted. A signer may skip leaves. The last leaf can only be spent on a new key.
+Every `Verify` carries the key, the lowest leaf the account commits to, and the signature. Every `Advance` names what the account holds next, and the message covers it: the same key, at the leaf after the one that signed. The verifier reads it through the instructions sysvar, the one account of its own, and accepts nothing else. A signer may skip leaves. Sign the last leaf only with a `Migrate` to another key: after it, the key never signs again.
 
 | Code | Name | |
 |---|---|---|
 | 0 | `LeafUsed` | the signature's leaf has signed before |
-| 1 | `TreeExhausted` | the last leaf signed, and the key was not replaced |
 
 ## Signing safely
 
