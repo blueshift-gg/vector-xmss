@@ -9,7 +9,10 @@
 use pinocchio::error::ProgramError;
 use solana_address::declare_id;
 #[cfg(feature = "client")]
-use vector_signer::{signed_hash, SignError, VectorSigner};
+use {
+    solana_address::Address,
+    vector_signer::{signed_hash, SignError},
+};
 
 #[cfg(feature = "idl")]
 codama::codama_program!(name = "vector-xmss");
@@ -52,27 +55,85 @@ pub fn identity(public_key: &[u8; PUBLIC_KEY_LEN], leaf: u32) -> [u8; 4 + PUBLIC
     identity
 }
 
-/// The signer of the account of `public_key`, for everything in
-/// `vector-signer`. `sign` signs at `leaf`, no lower than the account's
-/// lowest: the update moves that to the leaf after it.
+/// The key and the lowest leaf that may sign of an account's identity
+/// (`VectorAccount::identity`): the inverse of [`identity`].
+pub fn parse_identity(identity: &[u8]) -> Option<([u8; PUBLIC_KEY_LEN], u32)> {
+    let (leaf, public_key) = identity.split_first_chunk::<4>()?;
+    Some((public_key.try_into().ok()?, u32::from_le_bytes(*leaf)))
+}
+
+/// An XMSS public key, for everything in `vector-signer`. Each signature
+/// names its leaf, no lower than the account's lowest:
+/// `account.at(nonce, Leaf(leaf))`. The update moves the lowest to the leaf
+/// after it.
 ///
-/// `sign` signs the 32-byte digest it is given. Use a signer that records each
-/// leaf as used before it returns, such as `solana_xmss`'s `SigningKey`. The
-/// signature spends its leaf even if the transaction never lands: send the
-/// same one again, or sign at a higher leaf, and never sign another message
-/// with that leaf. Sign the last leaf only for Vector's `Migrate` to another
-/// key: after it, the key never signs again.
+/// Its private key signs the 32-byte message at that leaf. Use a signer that
+/// records each leaf as used before it returns, such as `solana_xmss`'s
+/// `SigningKey`. The signature spends its leaf even if the transaction never
+/// lands: send the same one again, or sign at a higher leaf, and never sign
+/// another message with that leaf. Sign the last leaf only for Vector's
+/// `Migrate` to another key: after it, the key never signs again.
 #[cfg(feature = "client")]
-pub fn signer<'a>(
-    public_key: &[u8; PUBLIC_KEY_LEN],
-    leaf: u32,
-    mut sign: impl FnMut(&[u8; 32]) -> Result<[u8; SIGNATURE_LEN], SignError> + 'a,
-) -> VectorSigner<'a> {
-    VectorSigner::new(ID, &identity(public_key, 0), SIGNATURE_LEN, move |digest| {
-        Ok(sign(&signed_hash(digest))?.to_vec())
-    })
-    .with_mutable_len(MUTABLE_LEN)
-    .with_update((leaf + 1).to_le_bytes().to_vec())
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Xmss {
+    public_key: [u8; PUBLIC_KEY_LEN],
+}
+
+#[cfg(feature = "client")]
+impl Xmss {
+    /// The key of `public_key`.
+    pub fn new(public_key: [u8; PUBLIC_KEY_LEN]) -> Self {
+        Self { public_key }
+    }
+}
+
+/// The leaf that signs.
+#[cfg(feature = "client")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Leaf(pub u32);
+
+#[cfg(feature = "client")]
+impl vector_signer::Key for Xmss {
+    type Update = Leaf;
+
+    fn verifier(&self) -> Address {
+        ID
+    }
+
+    fn identity(&self) -> Vec<u8> {
+        identity(&self.public_key, 0).to_vec()
+    }
+
+    fn mutable_len(&self) -> u16 {
+        MUTABLE_LEN
+    }
+
+    /// A leaf past the tree's is not one: none signs.
+    fn update(&self, leaf: &Leaf) -> Result<Vec<u8>, vector_signer::SignError> {
+        if leaf.0 >= solana_xmss::LEAVES {
+            return Err(format!("leaf {} is not one that can sign", leaf.0).into());
+        }
+        Ok((leaf.0 + 1).to_le_bytes().to_vec())
+    }
+
+    fn signature_len(&self) -> usize {
+        SIGNATURE_LEN
+    }
+
+    fn message(&self, digest: &[u8; 32]) -> Vec<u8> {
+        signed_hash(digest).to_vec()
+    }
+
+    /// One at the leaf before the update's: its verifier refuses another.
+    fn encode(&self, update: &[u8], signature: Vec<u8>) -> Result<Vec<u8>, SignError> {
+        let leaf = solana_xmss::Signature::ref_from_bytes(&signature)
+            .map_err(|_| "not an XMSS signature")?
+            .leaf();
+        if update != (leaf + 1).to_le_bytes() {
+            return Err("the signature is at another leaf than the approval names".into());
+        }
+        Ok(signature)
+    }
 }
 
 /// Check that the key in the identity signed `digest` at a leaf no lower

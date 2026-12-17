@@ -19,13 +19,15 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by a hash-
 A key is a tree of 256 leaves, and each leaf signs once. `leaf` is the one that signs now, no lower than the lowest the account lets sign: the account then lets the leaf after it sign next.
 
 ```rust
-use vector_signer::{execute, Options};
+use vector_signer::{execute, Account, Options};
+use vector_xmss::{Leaf, Xmss};
 
-let mut signer = vector_xmss::signer(&public_key, leaf, |digest| {
-    Ok(key.sign(digest)?.to_bytes())
+let account = Account::new(Xmss::new(public_key));
+let approval = account.at(nonce, Leaf(leaf)).sign_with(|message| {
+    Ok(key.sign(message.try_into().unwrap())?.to_bytes().to_vec())
 });
 let executed = execute(
-    &mut [signer.at(nonce)],
+    &mut [approval],
     &fee_payer,
     &instructions,
     &Options::default(),
@@ -33,18 +35,22 @@ let executed = execute(
 ```
 
 ```ts
-import { execute } from "@blueshift-gg/vector";
-import { xmssSigner } from "@blueshift-gg/vector/xmss";
+import { execute, vector } from "@blueshift-gg/vector";
+import { xmss } from "@blueshift-gg/vector-xmss";
 
-const signer = xmssSigner(publicKey, leaf, (digest) => key.sign(digest).toBytes());
-const { instructions } = await execute({ signers: [{ signer, nonce }], feePayer, instructions: actions });
+const account = vector(xmss(publicKey));
+const { instructions } = await execute({
+  signers: [{ ...account.at(nonce, { leaf }), sign: (message) => key.sign(message).toBytes() }],
+  feePayer,
+  instructions: actions,
+});
 ```
 
-The account is named by the key it was created with: after a `Migrate`, give the signer its address with `atAddress` / `with_address`. Sign with a persistent signer that records a leaf as used before it signs: `SigningKey` of `solana-xmss`, or of `@blueshift-gg/solana-xmss/signer`. Bring it up to the account first, with `requireNextLeafAtLeast`.
+The account is named by the key it was created with: after a `Migrate`, give its address, `vector(xmss(newPublicKey), account.address)` / `Account::from_address(address, Xmss::new(new_public_key))`. Sign with a persistent signer that records a leaf as used before it signs: `SigningKey` of `solana-xmss`, or of `@blueshift-gg/solana-xmss/signer`. Bring it up to the account first, with `requireNextLeafAtLeast`.
 
 A `Verify` is too large for a legacy transaction. It needs a [V1 transaction](https://solana.com/upgrades/larger-transaction-sizes), which the SDK builds by default.
 
-`initialize` creates the account, and everything else that is the same for every verifier is in the [Vector Readme](https://github.com/blueshift-gg/vector#use-it).
+`account.initialize` creates the account, and everything else that is the same for every verifier is in the [Vector Readme](https://github.com/blueshift-gg/vector#use-it).
 
 ## Rotation
 
@@ -72,7 +78,8 @@ A permanently failing transaction can't be repaired by signing another. Simulate
 
 ```text
 program/    the verifier: one `verify` function on vector-interface
-sdk/        vector-xmss: its address, lengths and signer. The program takes its ID from here
+sdk/        vector-xmss: its address, lengths and key. The program takes its ID from here
+sdk/ts/     @blueshift-gg/vector-xmss: the same key in TypeScript, checked against the Rust one by fixtures/sdk.json
 idl.json    the IDL, read from the SDK by Codama
 ```
 

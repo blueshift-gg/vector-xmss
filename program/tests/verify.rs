@@ -11,14 +11,16 @@ use solana_instruction::Instruction;
 use solana_program_error::ProgramError;
 use solana_xmss::{self as xmss, hazmat};
 use vector_signer::{
-    create_withdraw_instruction, execute, find_vector_pda, signed_hash, Options, VectorAccount,
+    create_withdraw_instruction, execute, find_vector_pda, signed_hash, Account as Vector, Options,
+    SignError, VectorAccount,
 };
 use vector_testing::{
     account_len, build_vector_account, load_vector, process_transaction, unsigned,
-    with_mutable_len, Key, NONCE,
+    with_mutable_len, Scheme, NONCE,
 };
 use vector_xmss::{
-    identity, signer, XmssError, ID as XMSS, MUTABLE_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN,
+    identity, parse_identity, Leaf, Xmss, XmssError, ID as XMSS, MUTABLE_LEN, PUBLIC_KEY_LEN,
+    SIGNATURE_LEN,
 };
 
 /// Vector and this verifier, as built.
@@ -110,52 +112,64 @@ fn prepared(
 const LEAF_USED: TransactionProgramResult =
     TransactionProgramResult::Failure(0, ProgramError::Custom(XmssError::LeafUsed as u32));
 
-/// What the vector account in `accounts` holds after its header.
+/// The identity of the vector account in `accounts`.
 fn stored(accounts: &[(Address, Account)]) -> &[u8] {
-    &accounts[0].1.data[VectorAccount::HEADER_LEN..]
+    VectorAccount::identity(&accounts[0].1.data).unwrap()
 }
 
 /// The scenarios every scheme shares, with the first leaf of a key.
-fn with_key(run: impl FnOnce(Key)) {
+fn scheme() -> Scheme<'static, Xmss, impl FnMut(&[u8]) -> Result<Vec<u8>, SignError>> {
     let mut seed = 11;
     let (key, public) = key(&mut seed);
-    run(Key {
+    Scheme {
         name: "xmss",
-        signer: signer(&public, 0, |digest| {
-            Ok(key.sign_at(0, digest, fill(&mut seed))?.to_bytes())
-        }),
+        key: Xmss::new(public),
+        update: Leaf(0),
+        sign: move |message: &[u8]| {
+            let message = message.try_into().unwrap();
+            Ok(key
+                .sign_at(0, message, fill(&mut seed))?
+                .to_bytes()
+                .to_vec())
+        },
         mollusk,
-    });
+    }
 }
 
 #[test]
 fn initialize() {
-    with_key(|key| key.initialize());
+    scheme().initialize();
 }
 
 #[test]
 fn advance_empty() {
-    with_key(|key| key.advance_empty());
+    scheme().advance_empty();
+}
+
+/// A client generated from `idl.json` builds the `Verify` the SDK builds.
+#[test]
+fn the_idl_is_the_verify_the_sdk_builds() {
+    scheme().verify_is_the_idls(include_str!("../../idl.json"));
 }
 
 #[test]
 fn advance_round_trips_spl_mint_authority() {
-    with_key(|key| key.round_trip_spl());
+    scheme().round_trip_spl();
 }
 
 #[test]
 fn close_via_advance() {
-    with_key(|key| key.close_via_advance());
+    scheme().close_via_advance();
 }
 
 #[test]
 fn withdraw_via_advance() {
-    with_key(|key| key.withdraw_via_advance());
+    scheme().withdraw_via_advance();
 }
 
 #[test]
 fn refusals() {
-    with_key(|key| key.refusals());
+    scheme().refusals();
 }
 
 /// Someone copies the owner's signature from a transaction on its way and
@@ -201,7 +215,10 @@ fn skipped_leaves_may_sign_but_never_a_lower_one() {
     // Leaf 6 is the lowest open leaf.
     let (six, _) = advance((&key, &public), &mut seed, 6, nonce, &[]);
     let result = process_transaction(&mollusk, &six, &accounts, &[Check::success()]);
-    assert_eq!(stored(&result.resulting_accounts), identity(&public, 7));
+    assert_eq!(
+        parse_identity(stored(&result.resulting_accounts)),
+        Some((public, 7))
+    );
 }
 
 /// After the tree's last leaf, the key never signs again.
@@ -220,6 +237,23 @@ fn after_the_last_leaf_nothing_signs() {
     assert_eq!(
         process_transaction(&mollusk, &again, &accounts, &[]).program_result,
         LEAF_USED
+    );
+
+    // The SDK refuses a leaf past the tree's before anything signs.
+    let approval = Vector::new(Xmss::new(public))
+        .at(nonce, Leaf(xmss::LEAVES))
+        .sign_with(|_| unreachable!());
+    let Err(refused) = execute(
+        &mut [approval],
+        &Address::new_unique(),
+        &[],
+        &Options::default(),
+    ) else {
+        panic!("a leaf past the tree's signs");
+    };
+    assert!(
+        refused.to_string().contains("not one that can sign"),
+        "{refused}"
     );
 }
 
@@ -354,28 +388,30 @@ fn the_sdk_signers_spend_one_after_the_other() {
     let (key, public) = key(&mut seed);
     let mut randomness = [1, 2];
     let [r1, r2] = &mut randomness;
-    let mut signers = [
-        signer(&public, 0, |digest| {
-            Ok(key.sign_at(0, digest, fill(r1))?.to_bytes())
-        }),
-        signer(&public, 1, |digest| {
-            Ok(key.sign_at(1, digest, fill(r2))?.to_bytes())
-        }),
-    ];
-    let vector = signers[0].address();
+    let account = Vector::new(Xmss::new(public));
+    let mut signs = [(0, r1), (1, r2)].map(|(leaf, random)| {
+        let key = &key;
+        (leaf, move |message: &[u8]| {
+            Ok(key
+                .sign_at(leaf, message.try_into().unwrap(), fill(random))?
+                .to_bytes()
+                .to_vec())
+        })
+    });
+    let vector = account.address();
     let (receiver, payer) = (Address::new_unique(), Address::new_unique());
     let withdraw = [create_withdraw_instruction(&vector, &receiver, 1_000_000)];
     let mut nonce = NONCE;
     let mut runs = vec![];
-    for signer in &mut signers {
+    for (leaf, sign) in &mut signs {
         let run = execute(
-            &mut [signer.at(nonce)],
+            &mut [account.at(nonce, Leaf(*leaf)).sign_with(sign)],
             &payer,
             &withdraw,
             &Options::default(),
         )
         .unwrap();
-        nonce = run.next_nonce;
+        nonce = run.digest;
         runs.push(run);
     }
 
@@ -383,7 +419,7 @@ fn the_sdk_signers_spend_one_after_the_other() {
     accounts.push((receiver, Account::new(1_000_000, 0, &Address::default())));
     for (run, lowest) in runs.into_iter().zip(1..) {
         let expected = data(
-            run.next_nonce,
+            run.digest,
             &identity(&public, 0),
             &identity(&public, lowest),
         );
@@ -399,4 +435,50 @@ fn the_sdk_signers_spend_one_after_the_other() {
         .resulting_accounts;
     }
     assert_eq!(accounts[1].1.lamports, 3_000_000);
+}
+
+/// A signature at another leaf than the approval names is refused as it
+/// comes, before anything else signs: its verifier would refuse it.
+#[test]
+fn a_signature_at_another_leaf_is_refused_as_it_comes() {
+    let mut seed = 3;
+    let (key, public) = key(&mut seed);
+    let approval = Vector::new(Xmss::new(public)).at(NONCE, Leaf(7));
+    let signing = approval.sign_with(|message| {
+        let digest: &[u8; 32] = message.try_into()?;
+        Ok(key.sign_at(8, digest, fill(&mut seed))?.as_bytes().to_vec())
+    });
+    let Err(refused) = execute(
+        &mut [signing],
+        &Address::new_unique(),
+        &[],
+        &Options::default(),
+    ) else {
+        panic!("a signature at leaf 8 went in for leaf 7");
+    };
+    assert!(refused.to_string().contains("another leaf"), "{refused}");
+}
+
+/// `fixtures/sdk.json`: what the TypeScript package builds for the same key,
+/// byte for byte. `VECTOR_WRITE_FIXTURES=1` writes it anew.
+#[test]
+fn the_typescript_sdk_builds_what_this_one_does() {
+    vector_testing::sdk_fixture(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures/sdk.json"),
+        |public| Xmss::new(public.try_into().unwrap()),
+        Leaf(0),
+        r#"{ "leaf": 0 }"#,
+        || {
+            let mut seed = 11;
+            let (key, public) = key(&mut seed);
+            let sign = move |message: &[u8]| {
+                let message = message.try_into().unwrap();
+                Ok(key
+                    .sign_at(0, message, fill(&mut seed))?
+                    .to_bytes()
+                    .to_vec())
+            };
+            (public.to_vec(), Box::new(sign))
+        },
+    );
 }

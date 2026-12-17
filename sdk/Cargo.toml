@@ -4,17 +4,18 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "The DKKW25 XMSS verifier for Vector accounts: its address, its lengths and its signer"
+description = "The DKKW25 XMSS verifier for Vector accounts: its address, its lengths and its key"
 
 [features]
 default = ["client"]
-# The signer. The program builds without it.
-client = ["dep:vector-signer"]
+# The key, for clients. The program builds without it.
+client = ["dep:vector-signer", "dep:solana-xmss"]
 
 [dependencies]
 pinocchio = { workspace = true }
 solana-address = { workspace = true, features = ["decode"] }
 vector-signer = { workspace = true, optional = true }
+solana-xmss = { version = "0.1.0", default-features = false, optional = true }
 
 [lints]
 workspace = true
