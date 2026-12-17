@@ -14,10 +14,12 @@ use vector_signer::{
     create_withdraw_instruction, execute, find_vector_pda, signed_hash, Options, VectorAccount,
 };
 use vector_testing::{
-    account_len, build_vector_account, expected_advanced_data, load_vector, process_transaction,
-    unsigned, Key, NONCE,
+    account_len, build_vector_account, load_vector, process_transaction, unsigned,
+    with_mutable_len, Key, NONCE,
 };
-use vector_xmss::{identity, signer, XmssError, ID as XMSS, PUBLIC_KEY_LEN, SIGNATURE_LEN};
+use vector_xmss::{
+    identity, signer, XmssError, ID as XMSS, MUTABLE_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN,
+};
 
 /// Vector and this verifier, as built.
 fn mollusk() -> Mollusk {
@@ -50,8 +52,9 @@ fn key(seed: &mut u64) -> (hazmat::SecretKey, [u8; PUBLIC_KEY_LEN]) {
 
 /// The data of an account created with `identity` that holds `stored`, with
 /// `next_nonce`.
-fn data(next_nonce: [u8; 32], identity: &[u8; 32], stored: &[u8; 32]) -> Vec<u8> {
-    expected_advanced_data(next_nonce, &XMSS, identity, stored)
+fn data(next_nonce: [u8; 32], identity: &[u8], stored: &[u8]) -> Vec<u8> {
+    let account = build_vector_account(next_nonce, &XMSS, identity, 0, stored);
+    with_mutable_len(account, MUTABLE_LEN).data
 }
 
 /// The vector account of `key`, at `nonce`, with `extra` above its rent,
@@ -65,16 +68,16 @@ fn accounts(
     let first = identity(key, 0);
     let rent = mollusk().sysvars.rent.minimum_balance(account_len(&first));
     let account = build_vector_account(nonce, &XMSS, &first, rent + extra, &identity(key, lowest));
+    let account = with_mutable_len(account, MUTABLE_LEN);
     vec![(find_vector_pda(&XMSS, &first).0, account)]
 }
 
 /// The advance of the account of `public`, at `nonce`, running
-/// `instructions`, that `leaf` of `key` signs while `lowest` is the lowest
-/// that may, and its digest.
+/// `instructions`, that `leaf` of `key` signs, and its digest.
 fn advance(
     (key, public): (&hazmat::SecretKey, &[u8; PUBLIC_KEY_LEN]),
     seed: &mut u64,
-    (lowest, leaf): (u32, u32),
+    leaf: u32,
     nonce: [u8; 32],
     instructions: &[Instruction],
 ) -> (Vec<Instruction>, [u8; 32]) {
@@ -83,12 +86,11 @@ fn advance(
     let signature = key
         .sign_at(leaf, &signed_hash(&digest), fill(seed))
         .unwrap();
-    let data = [&public[..], &lowest.to_le_bytes(), signature.as_bytes()].concat();
-    (prepared.finish(&[data]).unwrap(), digest)
+    (prepared.finish(&[signature.as_bytes()]).unwrap(), digest)
 }
 
 /// The transaction of the account of `public` at `nonce` that `leaf` is to
-/// sign.
+/// sign: its update is the leaf after it.
 fn prepared(
     public: &[u8; PUBLIC_KEY_LEN],
     leaf: u32,
@@ -98,8 +100,8 @@ fn prepared(
     unsigned(
         &XMSS,
         &identity(public, 0),
-        PUBLIC_KEY_LEN + 4 + SIGNATURE_LEN,
-        Some(identity(public, leaf + 1)),
+        SIGNATURE_LEN,
+        &(leaf + 1).to_le_bytes(),
         nonce,
         instructions,
     )
@@ -119,7 +121,7 @@ fn with_key(run: impl FnOnce(Key)) {
     let (key, public) = key(&mut seed);
     run(Key {
         name: "xmss",
-        signer: signer(&public, 0, 0, |digest| {
+        signer: signer(&public, 0, |digest| {
             Ok(key.sign_at(0, digest, fill(&mut seed))?.to_bytes())
         }),
         mollusk,
@@ -166,7 +168,7 @@ fn a_copied_verify_uses_up_no_leaf() {
     let mut seed = 3;
     let (key, public) = key(&mut seed);
     let accounts = self::accounts(&public, NONCE, 0, 0);
-    let (owners, digest) = advance((&key, &public), &mut seed, (0, 0), NONCE, &[]);
+    let (owners, digest) = advance((&key, &public), &mut seed, 0, NONCE, &[]);
 
     let result = process_transaction(&mollusk, &owners[..1], &accounts, &[]);
     assert_eq!(result.resulting_accounts, accounts);
@@ -174,38 +176,30 @@ fn a_copied_verify_uses_up_no_leaf() {
         process_transaction(&mollusk, &owners, &accounts, &[Check::success()]).resulting_accounts;
     assert_eq!(stored(&accounts), identity(&public, 1));
 
-    let (again, _) = advance((&key, &public), &mut seed, (1, 0), digest, &[]);
+    let (again, _) = advance((&key, &public), &mut seed, 0, digest, &[]);
     assert_eq!(
         process_transaction(&mollusk, &again, &accounts, &[]).program_result,
         LEAF_USED
     );
 }
 
-/// A leaf may be skipped, but never signs after a higher one has, and the
-/// lowest leaf in the data is the one the identity commits to.
+/// A leaf may be skipped, but never signs after a higher one has.
 #[test]
 fn skipped_leaves_may_sign_but_never_a_lower_one() {
     let mollusk = mollusk();
     let mut seed = 4;
     let (key, public) = key(&mut seed);
     let mut accounts = self::accounts(&public, NONCE, 0, 0);
-    let (five, nonce) = advance((&key, &public), &mut seed, (0, 5), NONCE, &[]);
+    let (five, nonce) = advance((&key, &public), &mut seed, 5, NONCE, &[]);
     accounts =
         process_transaction(&mollusk, &five, &accounts, &[Check::success()]).resulting_accounts;
     // Leaf 3 was skipped and is gone for good.
-    let (three, _) = advance((&key, &public), &mut seed, (6, 3), nonce, &[]);
+    let (three, _) = advance((&key, &public), &mut seed, 3, nonce, &[]);
     let result = process_transaction(&mollusk, &three, &accounts, &[]);
     assert_eq!(result.program_result, LEAF_USED);
     assert_eq!(result.resulting_accounts, accounts);
-    // Nor does it sign by claiming the lowest leaf is still 0.
-    let (claimed, _) = advance((&key, &public), &mut seed, (0, 3), nonce, &[]);
-    let result = process_transaction(&mollusk, &claimed, &accounts, &[]);
-    assert_eq!(
-        result.program_result,
-        TransactionProgramResult::Failure(0, ProgramError::MissingRequiredSignature)
-    );
     // Leaf 6 is the lowest open leaf.
-    let (six, _) = advance((&key, &public), &mut seed, (6, 6), nonce, &[]);
+    let (six, _) = advance((&key, &public), &mut seed, 6, nonce, &[]);
     let result = process_transaction(&mollusk, &six, &accounts, &[Check::success()]);
     assert_eq!(stored(&result.resulting_accounts), identity(&public, 7));
 }
@@ -218,11 +212,11 @@ fn after_the_last_leaf_nothing_signs() {
     let (key, public) = key(&mut seed);
     let last = xmss::LEAVES - 1;
     let accounts = self::accounts(&public, NONCE, last, 0);
-    let (transaction, nonce) = advance((&key, &public), &mut seed, (last, last), NONCE, &[]);
+    let (transaction, nonce) = advance((&key, &public), &mut seed, last, NONCE, &[]);
     let accounts = process_transaction(&mollusk, &transaction, &accounts, &[Check::success()])
         .resulting_accounts;
     assert_eq!(stored(&accounts), identity(&public, xmss::LEAVES));
-    let (again, _) = advance((&key, &public), &mut seed, (xmss::LEAVES, last), nonce, &[]);
+    let (again, _) = advance((&key, &public), &mut seed, last, nonce, &[]);
     assert_eq!(
         process_transaction(&mollusk, &again, &accounts, &[]).program_result,
         LEAF_USED
@@ -271,19 +265,16 @@ fn tampered_signature_fields_are_rejected_and_leave_the_accounts_unchanged() {
             0x103 => tampered[3] ^= 2,
             _ => tampered[offset] ^= 1,
         }
-        let data = [&public[..], &1u32.to_le_bytes(), &tampered[..]].concat();
-        let advance = prepared.clone().finish(&[data]).unwrap();
+        let advance = prepared.clone().finish(&[tampered]).unwrap();
         let result = process_transaction(&mollusk, &advance, &accounts, &[Check::err(error)]);
         assert_eq!(result.resulting_accounts, accounts);
     }
 }
 
-/// The key in the data is the one the identity commits to, even with its own
-/// signature, and the data is as long as a `Verify`'s. Known limitation: the
-/// program does not check the next leaf the `Advance` stores, so the signer
-/// must name the one after the leaf that signs, or a leaf could sign again.
+/// A signature of another key is refused, and so is an update that is not
+/// the leaf after the one that signed, and data not as long as a `Verify`'s.
 #[test]
-fn verify_refuses_another_key_or_length() {
+fn verify_refuses_another_key_another_next_or_length() {
     let mollusk = mollusk();
     let mut seed = 5;
     let (key, public) = key(&mut seed);
@@ -294,7 +285,7 @@ fn verify_refuses_another_key_or_length() {
     };
     let refused = |error| TransactionProgramResult::Failure(0, error);
 
-    let (mut another_key, _) = advance((&other, &other_public), &mut seed, (0, 0), NONCE, &[]);
+    let (mut another_key, _) = advance((&other, &other_public), &mut seed, 0, NONCE, &[]);
     another_key[0].accounts[0].pubkey = accounts[0].0;
     another_key[1].accounts[0].pubkey = accounts[0].0;
     assert_eq!(
@@ -302,18 +293,17 @@ fn verify_refuses_another_key_or_length() {
         refused(ProgramError::MissingRequiredSignature)
     );
 
-    // Leaf 0 signs a transaction whose next leaf is 6: accepted.
+    // Leaf 0 signs a transaction whose next leaf is 6.
     let prepared = prepared(&public, 5, NONCE, &[]);
     let signature = key
         .sign_at(0, &signed_hash(&prepared.digest), fill(&mut seed))
         .unwrap();
-    let data = [&public[..], &0u32.to_le_bytes(), signature.as_bytes()].concat();
     assert_eq!(
-        run(&prepared.finish(&[data]).unwrap()),
-        TransactionProgramResult::Success
+        run(&prepared.finish(&[signature.as_bytes()]).unwrap()),
+        refused(ProgramError::InvalidArgument)
     );
 
-    let (transaction, _) = advance((&key, &public), &mut seed, (0, 0), NONCE, &[]);
+    let (transaction, _) = advance((&key, &public), &mut seed, 0, NONCE, &[]);
     for edit in 0..2 {
         let mut invalid = transaction.clone();
         match edit {
@@ -337,7 +327,7 @@ fn signature_binds_withdrawal() {
     accounts.push((receiver, Account::new(1_000_000, 0, &Address::default())));
     accounts.push((other, Account::new(1_000_000, 0, &Address::default())));
     let withdraw = create_withdraw_instruction(&vector, &receiver, 5_000_000);
-    let (transaction, _) = advance((&key, &public), &mut seed, (0, 0), NONCE, &[withdraw]);
+    let (transaction, _) = advance((&key, &public), &mut seed, 0, NONCE, &[withdraw]);
     let mut changed = transaction.clone();
     for meta in &mut changed[2].accounts {
         if meta.pubkey == receiver {
@@ -365,10 +355,10 @@ fn the_sdk_signers_spend_one_after_the_other() {
     let mut randomness = [1, 2];
     let [r1, r2] = &mut randomness;
     let mut signers = [
-        signer(&public, 0, 0, |digest| {
+        signer(&public, 0, |digest| {
             Ok(key.sign_at(0, digest, fill(r1))?.to_bytes())
         }),
-        signer(&public, 1, 1, |digest| {
+        signer(&public, 1, |digest| {
             Ok(key.sign_at(1, digest, fill(r2))?.to_bytes())
         }),
     ];

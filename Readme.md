@@ -8,20 +8,20 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by a hash-
 | | |
 |---|---|
 | Program ID | `xmssJw63Hfa9EfEjaWf4ukGsBp2XNRYoMeyxQb1HmFt` |
-| Identity | the SHA-256 of the 41-byte public key and the lowest leaf that may sign next (u32 LE) |
+| Identity | the lowest leaf that may sign next (u32 LE), then the 41-byte public key |
 | Signature | 1,037 bytes |
-| Next identity | 32 bytes, in every `Advance` |
+| Next leaf | 4 bytes, the update in every `Verify` |
 | The key signs | the SHA-256 of `"vector:" \|\| message` |
-| Compute units | 38.5K, with the `Advance` |
+| Compute units | 38.0K, with the `Advance` |
 
 ## Use it
 
-A key is a tree of 256 leaves, and each leaf signs once. `lowest` is the lowest leaf the account lets sign, and `leaf` the one that signs now, no lower: the account then lets the leaf after it sign next.
+A key is a tree of 256 leaves, and each leaf signs once. `leaf` is the one that signs now, no lower than the lowest the account lets sign: the account then lets the leaf after it sign next.
 
 ```rust
 use vector_signer::{execute, Options};
 
-let mut signer = vector_xmss::signer(&public_key, lowest, leaf, |digest| {
+let mut signer = vector_xmss::signer(&public_key, leaf, |digest| {
     Ok(key.sign(digest)?.to_bytes())
 });
 let executed = execute(
@@ -36,7 +36,7 @@ let executed = execute(
 import { execute } from "@blueshift-gg/vector";
 import { xmssSigner } from "@blueshift-gg/vector/xmss";
 
-const signer = xmssSigner(publicKey, lowest, leaf, (digest) => key.sign(digest).toBytes());
+const signer = xmssSigner(publicKey, leaf, (digest) => key.sign(digest).toBytes());
 const { instructions } = await execute({ signers: [{ signer, nonce }], feePayer, instructions: actions });
 ```
 
@@ -48,7 +48,7 @@ A `Verify` is too large for a legacy transaction. It needs a [V1 transaction](ht
 
 ## Rotation
 
-Every `Verify` carries the key, the lowest leaf the account commits to, and the signature. Every `Advance` names what the account holds next, and the message covers it: the same key, at the leaf after the one that signed. The SDK names it; the program does not check it, so never name a leaf that has signed. A signer may skip leaves. Sign the last leaf only with a `Migrate` to another key: after it, the key never signs again.
+The account holds the lowest leaf that may sign, then the key. Every `Verify` carries its update, the leaf after the one that signs, then the signature. The account's `mutable_len` is 4, which the program checks as the account is created, so an update writes the leaf and never the key. The program checks that the update is the leaf after the signature's, the message covers it, and `Advance` stores it in the same transaction. A signer may skip leaves. Sign the last leaf only with a `Migrate` to another key: after it, the key never signs again.
 
 | Code | Name | |
 |---|---|---|

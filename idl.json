@@ -34,34 +34,20 @@
         "arguments": [
           {
             "kind": "instructionArgumentNode",
-            "name": "key",
+            "name": "updateLen",
             "type": {
-              "kind": "arrayTypeNode",
-              "item": {
-                "kind": "numberTypeNode",
-                "format": "u8",
-                "endian": "le"
-              },
-              "count": {
-                "kind": "fixedCountNode",
-                "value": 41
-              }
+              "kind": "numberTypeNode",
+              "format": "u16",
+              "endian": "le"
             }
           },
           {
             "kind": "instructionArgumentNode",
-            "name": "lowest",
+            "name": "nextLeaf",
             "type": {
-              "kind": "arrayTypeNode",
-              "item": {
-                "kind": "numberTypeNode",
-                "format": "u8",
-                "endian": "le"
-              },
-              "count": {
-                "kind": "fixedCountNode",
-                "value": 4
-              }
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
             }
           },
           {

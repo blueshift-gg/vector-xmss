@@ -1,21 +1,21 @@
 //! The DKKW25 XMSS verifier for Vector accounts.
 //!
 //! A key signs once per leaf of its tree, so every `Advance` moves the
-//! lowest leaf that may sign (see [`vector_interface`]). The identity is the
-//! SHA-256 of the key and that leaf:
+//! lowest leaf that may sign (see [`vector_interface`]). The identity is that
+//! leaf, which an update writes, then the key:
 //!
 //! ```text
-//! identity: SHA-256(key (41) || leaf (u32 LE))
-//! Verify:   data key || leaf || signature (1037)
+//! identity: leaf (u32 LE) || key (41)
+//! Verify:   data 4 (u16 LE) || next leaf (u32 LE) || signature (1037)
 //!           accounts vector, digest
 //! ```
 //!
-//! `Verify` checks that the key and the leaf are the ones the identity
-//! commits to, and the signature with the key, over the SHA-256 of
-//! `"vector:" || digest`, at a leaf no lower. The `Advance` stores the
-//! identity of the key and the leaf after the signature's, which the digest
-//! covers, so only the key's owner picks it. It writes nothing: a signature copied from a broadcast transaction moves
-//! no leaf. A leaf whose transaction never landed is skipped, not used again.
+//! `Verify` checks the signature with the key, over the SHA-256 of
+//! `"vector:" || digest`, at a leaf no lower than the identity's, and that the
+//! update is the leaf after the signature's: the `Advance` stores it, and the
+//! digest covers it. It writes nothing: a signature copied from a broadcast
+//! transaction moves no leaf. A leaf whose transaction never landed is
+//! skipped, not used again.
 //!
 //! The key never changes: another key is another identity, which the vector
 //! account takes with Vector's `Migrate`. A vector account that signs with
@@ -23,7 +23,7 @@
 #![no_std]
 
 use pinocchio::{error::ProgramError, AccountView, Address, ProgramResult};
-use solana_nostd_sha256::{hash, hashv};
+use solana_nostd_sha256::hash;
 use solana_xmss::{Signature, VerifyingKey};
 use vector_interface::{signed, Entry};
 
@@ -33,7 +33,7 @@ pinocchio::no_allocator!();
 pinocchio::nostd_panic_handler!();
 
 pub use vector_xmss::ID;
-use vector_xmss::{XmssError, PUBLIC_KEY_LEN, SIGNATURE_LEN};
+use vector_xmss::{XmssError, MUTABLE_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN};
 
 // The lengths clients build with are the keys' own.
 const _: () = assert!(PUBLIC_KEY_LEN == solana_xmss::PUBLIC_KEY_LEN);
@@ -44,36 +44,28 @@ pub fn process_instruction(
     accounts: &mut [AccountView],
     instruction_data: &[u8],
 ) -> ProgramResult {
-    vector_interface::verify(program_id, accounts, instruction_data, verify)
+    vector_interface::verify(program_id, MUTABLE_LEN, accounts, instruction_data, verify)
 }
 
-/// Check that the key `identity` commits to signed `entry`'s digest at a leaf
-/// no lower than the one it commits to.
+/// Check that the key in `identity` signed `entry`'s digest at a leaf no
+/// lower than the identity's, and that the update is the leaf after it.
 pub fn verify(identity: &[u8], entry: Entry) -> ProgramResult {
-    let identity: &[u8; 32] = identity
-        .try_into()
-        .map_err(|_| ProgramError::InvalidAccountData)?;
-    let (key, rest) = entry
-        .signature
-        .split_first_chunk::<PUBLIC_KEY_LEN>()
-        .ok_or(ProgramError::InvalidInstructionData)?;
-    let (lowest, signature) = rest
+    let (lowest, key) = identity
         .split_first_chunk::<4>()
-        .ok_or(ProgramError::InvalidInstructionData)?;
+        .ok_or(ProgramError::InvalidAccountData)?;
+    let key = VerifyingKey::ref_from_bytes(key).map_err(|_| ProgramError::InvalidAccountData)?;
     // Read in place: a signature is too big for the stack.
-    let signature =
-        Signature::ref_from_bytes(signature).map_err(|_| ProgramError::InvalidInstructionData)?;
-    // The data is not signed: a key or leaf that is not the identity's is a
-    // signature that does not check.
-    if hashv(&[key, lowest]) != *identity {
-        return Err(ProgramError::MissingRequiredSignature);
-    }
+    let signature = Signature::ref_from_bytes(entry.signature)
+        .map_err(|_| ProgramError::InvalidInstructionData)?;
     let leaf = signature.leaf();
     if leaf < u32::from_le_bytes(*lowest) {
         return Err(XmssError::LeafUsed.into());
     }
-    VerifyingKey::ref_from_bytes(key)
-        .map_err(|_| ProgramError::InvalidInstructionData)?
-        .verify(&hash(&signed(entry.digest)), signature)
-        .map_err(|_| ProgramError::MissingRequiredSignature)
+    key.verify(&hash(&signed(entry.digest)), signature)
+        .map_err(|_| ProgramError::MissingRequiredSignature)?;
+    // A leaf that verified is in the tree: the one after it fits a u32.
+    if entry.update != (leaf + 1).to_le_bytes() {
+        return Err(ProgramError::InvalidArgument);
+    }
+    Ok(())
 }
