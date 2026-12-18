@@ -6,7 +6,7 @@
     "kind": "programNode",
     "name": "vectorXmss",
     "publicKey": "xmssJw63Hfa9EfEjaWf4ukGsBp2XNRYoMeyxQb1HmFt",
-    "version": "0.1.0",
+    "version": "0.1.0-rc.1",
     "instructions": [
       {
         "kind": "instructionNode",
