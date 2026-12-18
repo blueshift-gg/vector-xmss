@@ -2,7 +2,7 @@
 //!
 //! A key signs once per leaf of its tree, so every `Advance` moves the
 //! lowest leaf that may sign (see [`vector_interface`]). The identity is that
-//! leaf, which an update writes, then the key:
+//! leaf, the state, then the key:
 //!
 //! ```text
 //! identity: leaf (u32 LE) || key (41)
@@ -12,7 +12,7 @@
 //!
 //! `Verify` checks the signature with the key, over the SHA-256 of
 //! `"vector:" || digest`, at a leaf no lower than the identity's, and that the
-//! update is the leaf after the signature's: the `Advance` stores it, and the
+//! next state is the leaf after the signature's: the `Advance` stores it, and the
 //! digest covers it. It writes nothing: a signature copied from a broadcast
 //! transaction moves no leaf. A leaf whose transaction never landed is
 //! skipped, not used again.
@@ -33,7 +33,7 @@ pinocchio::no_allocator!();
 pinocchio::nostd_panic_handler!();
 
 pub use vector_xmss::ID;
-use vector_xmss::{XmssError, MUTABLE_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN};
+use vector_xmss::{XmssError, PUBLIC_KEY_LEN, SIGNATURE_LEN, STATE_LEN};
 
 // The lengths clients build with are the keys' own.
 const _: () = assert!(PUBLIC_KEY_LEN == solana_xmss::PUBLIC_KEY_LEN);
@@ -44,11 +44,12 @@ pub fn process_instruction(
     accounts: &mut [AccountView],
     instruction_data: &[u8],
 ) -> ProgramResult {
-    vector_interface::verify(program_id, MUTABLE_LEN, accounts, instruction_data, verify)
+    vector_interface::verify(program_id, STATE_LEN, accounts, instruction_data, verify)
 }
 
 /// Check that the key in `identity` signed `entry`'s digest at a leaf no
-/// lower than the identity's, and that the update is the leaf after it.
+/// lower than the identity's, and that the state its updates make is the leaf
+/// after it.
 pub fn verify(identity: &[u8], entry: Entry) -> ProgramResult {
     let (lowest, key) = identity
         .split_first_chunk::<4>()
@@ -63,8 +64,14 @@ pub fn verify(identity: &[u8], entry: Entry) -> ProgramResult {
     }
     key.verify(&hash(&signed(entry.digest)), signature)
         .map_err(|_| ProgramError::MissingRequiredSignature)?;
-    // A leaf that verified is in the tree: the one after it fits a u32.
-    if entry.update != (leaf + 1).to_le_bytes() {
+    // The state the updates make is the leaf after it: one that verified is
+    // in the tree, so it fits a u32.
+    let mut next = *lowest;
+    entry
+        .updates
+        .apply(&mut next)
+        .ok_or(ProgramError::InvalidInstructionData)?;
+    if next != (leaf + 1).to_le_bytes() {
         return Err(ProgramError::InvalidArgument);
     }
     Ok(())

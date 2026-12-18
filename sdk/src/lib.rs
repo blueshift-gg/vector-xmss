@@ -1,8 +1,8 @@
 //! The SDK of the XMSS verifier for Vector accounts.
 //!
 //! A key signs once per leaf of its tree, so every advance moves the lowest
-//! leaf that may sign. The identity is that leaf, then the key, and the
-//! update the next leaf. A signature is over the SHA-256 of
+//! leaf that may sign. The identity is that leaf, its state, then the key,
+//! and the next state is the next leaf. A signature is over the SHA-256 of
 //! `"vector:" || digest`.
 #![cfg_attr(not(feature = "client"), no_std)]
 
@@ -24,8 +24,8 @@ pub const PUBLIC_KEY_LEN: usize = 41;
 /// Length of a signature.
 pub const SIGNATURE_LEN: usize = 1_037;
 
-/// What an update writes: the leaf at the start of the identity.
-pub const MUTABLE_LEN: u16 = 4;
+/// The length of the state: the leaf at the start of the identity.
+pub const STATE_LEN: u16 = 4;
 
 /// The program's own errors, as `ProgramError::Custom(code)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub enum XmssError {
         feature = "idl",
         codama(error("The signature's leaf has signed before"))
     )]
-    LeafUsed,
+    LeafUsed = 0x100,
 }
 
 impl From<XmssError> for ProgramError {
@@ -104,8 +104,8 @@ impl vector_signer::Key for Xmss {
         identity(&self.public_key, 0).to_vec()
     }
 
-    fn mutable_len(&self) -> u16 {
-        MUTABLE_LEN
+    fn state_len(&self) -> u16 {
+        STATE_LEN
     }
 
     /// A leaf past the tree's is not one: none signs.
@@ -154,12 +154,17 @@ impl vector_signer::Key for Xmss {
     ))
 )]
 struct Verify {
-    /// Length of `next_leaf`: 4.
+    /// The number of updates: 1.
+    update_count: u8,
+    /// Where the update starts in the state: 0.
     #[cfg_attr(feature = "idl", codama(type = number(u16)))]
-    update_len: [u8; 2],
+    offset: [u8; 2],
+    /// The update's length: 4, the whole state.
+    #[cfg_attr(feature = "idl", codama(type = number(u16)))]
+    length: [u8; 2],
     /// The leaf after the signature's.
     #[cfg_attr(feature = "idl", codama(type = number(u32)))]
     next_leaf: [u8; 4],
     signature: [u8; 1037],
 }
-const _: () = assert!(size_of::<Verify>() == 2 + MUTABLE_LEN as usize + SIGNATURE_LEN);
+const _: () = assert!(size_of::<Verify>() == 1 + 2 + 2 + STATE_LEN as usize + SIGNATURE_LEN);

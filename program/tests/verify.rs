@@ -16,11 +16,11 @@ use vector_signer::{
 };
 use vector_testing::{
     account_len, build_vector_account, load_vector, process_transaction, unsigned,
-    with_mutable_len, Scheme, NONCE,
+    unsigned_updates, with_state_len, Scheme, NONCE,
 };
 use vector_xmss::{
-    identity, parse_identity, Leaf, Xmss, XmssError, ID as XMSS, MUTABLE_LEN, PUBLIC_KEY_LEN,
-    SIGNATURE_LEN,
+    identity, parse_identity, Leaf, Xmss, XmssError, ID as XMSS, PUBLIC_KEY_LEN, SIGNATURE_LEN,
+    STATE_LEN,
 };
 
 /// Vector and this verifier, as built.
@@ -56,7 +56,7 @@ fn key(seed: &mut u64) -> (hazmat::SecretKey, [u8; PUBLIC_KEY_LEN]) {
 /// `next_nonce`.
 fn data(next_nonce: [u8; 32], identity: &[u8], stored: &[u8]) -> Vec<u8> {
     let account = build_vector_account(next_nonce, &XMSS, identity, 0, stored);
-    with_mutable_len(account, MUTABLE_LEN).data
+    with_state_len(account, STATE_LEN).data
 }
 
 /// The vector account of `key`, at `nonce`, with `extra` above its rent,
@@ -70,7 +70,7 @@ fn accounts(
     let first = identity(key, 0);
     let rent = mollusk().sysvars.rent.minimum_balance(account_len(&first));
     let account = build_vector_account(nonce, &XMSS, &first, rent + extra, &identity(key, lowest));
-    let account = with_mutable_len(account, MUTABLE_LEN);
+    let account = with_state_len(account, STATE_LEN);
     vec![(find_vector_pda(&XMSS, &first).0, account)]
 }
 
@@ -481,4 +481,80 @@ fn the_typescript_sdk_builds_what_this_one_does() {
             (public.to_vec(), Box::new(sign))
         },
     );
+}
+
+/// A `Verify` may carry the next leaf in more than one update: the verifier
+/// checks the state they make. Leaf 5 signs, so the lowest leaf must become 6,
+/// however the updates write it.
+#[test]
+fn the_next_leaf_may_come_in_pieces() {
+    let mollusk = mollusk();
+    let mut seed = 5;
+    let (key, public) = key(&mut seed);
+    let accounts = self::accounts(&public, NONCE, 0, 0);
+    let run = |updates: &[(u16, Vec<u8>)]| {
+        let prepared = unsigned_updates(
+            &XMSS,
+            &identity(&public, 0),
+            SIGNATURE_LEN,
+            STATE_LEN,
+            updates,
+            NONCE,
+            &[],
+        );
+        let signature = key
+            .sign_at(5, &signed_hash(&prepared.digest), fill(&mut 9))
+            .unwrap();
+        let transaction = prepared.finish(&[signature.as_bytes()]).unwrap();
+        process_transaction(&mollusk, &transaction, &accounts, &[])
+    };
+
+    // 6, as its low byte and then its three high ones.
+    let result = run(&[(0, vec![6]), (1, vec![0, 0, 0])]);
+    assert_eq!(result.program_result, TransactionProgramResult::Success);
+    assert_eq!(stored(&result.resulting_accounts)[..4], 6u32.to_le_bytes());
+
+    // Only its high bytes, which leave the leaf at 0, or nothing at all.
+    let refused = TransactionProgramResult::Failure(0, ProgramError::InvalidArgument);
+    assert_eq!(run(&[(1, vec![0, 0, 0])]).program_result, refused);
+    assert_eq!(run(&[]).program_result, refused);
+}
+
+/// The verifier reads updates within its scheme's state, 4 bytes, whatever a
+/// key signs: one across its end or past it is refused before `Advance`, and
+/// the account stays.
+#[test]
+fn verify_refuses_updates_past_the_state() {
+    let mollusk = mollusk();
+    let mut seed = 5;
+    let (key, public) = key(&mut seed);
+    let accounts = self::accounts(&public, NONCE, 0, 0);
+    for updates in [
+        vec![(3, vec![0, 0])],
+        vec![(4, vec![0])],
+        vec![(0, vec![6, 0, 0, 0, 0])],
+        vec![(0, vec![6]), (u16::MAX, vec![])],
+    ] {
+        // Signed as a key with a larger state would sign it.
+        let prepared = unsigned_updates(
+            &XMSS,
+            &identity(&public, 0),
+            SIGNATURE_LEN,
+            u16::MAX,
+            &updates,
+            NONCE,
+            &[],
+        );
+        let signature = key
+            .sign_at(5, &signed_hash(&prepared.digest), fill(&mut 9))
+            .unwrap();
+        let transaction = prepared.finish(&[signature.as_bytes()]).unwrap();
+        let result = process_transaction(&mollusk, &transaction, &accounts, &[]);
+        assert_eq!(
+            result.program_result,
+            TransactionProgramResult::Failure(0, ProgramError::InvalidInstructionData),
+            "{updates:?}"
+        );
+        assert_eq!(result.resulting_accounts, accounts, "{updates:?}");
+    }
 }

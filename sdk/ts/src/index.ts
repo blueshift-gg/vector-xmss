@@ -24,7 +24,7 @@ export const XMSS_PUBLIC_KEY_LEN = 41;
 /** The verifier program's own errors, as `ProgramError::Custom(code)`. */
 export enum XmssError {
   /** The signature's leaf has signed before. */
-  LeafUsed = 0,
+  LeafUsed = 0x100,
 }
 
 /** `leaf` as a u32 LE. */
@@ -70,7 +70,7 @@ export function xmss(publicKey: Uint8Array): Key<{ leaf: number }> {
     verifier: XMSS,
     identity: xmssIdentity(publicKey, 0),
     signatureLength: XMSS_SIGNATURE_LEN,
-    mutableLength: 4,
+    stateLength: 4,
     update: ({ leaf }) => {
       if (!Number.isInteger(leaf) || leaf < 0 || leaf >= XMSS_LEAVES) {
         throw new Error(`Leaf ${leaf} is not one that can sign`);
