@@ -10,7 +10,7 @@ A [Vector](https://github.com/blueshift-gg/vector) account controlled by a hash-
 | Program ID | `xmssJw63Hfa9EfEjaWf4ukGsBp2XNRYoMeyxQb1HmFt` |
 | Identity | the lowest leaf that may sign next (u32 LE), then the 41-byte public key |
 | Signature | 1,037 bytes |
-| Next leaf | 4 bytes, the update in every `Verify` |
+| Next leaf | 4 bytes, the next state in every `Verify` |
 | The key signs | the SHA-256 of `"vector:" \|\| message` |
 | Compute units | 38.0K, with the `Advance` |
 
@@ -54,7 +54,7 @@ A `Verify` is too large for a legacy transaction. It needs a [V1 transaction](ht
 
 ## Rotation
 
-The account holds the lowest leaf that may sign, then the key. Every `Verify` carries its update, the leaf after the one that signs, then the signature. The account's `mutable_len` is 4, which the program checks as the account is created, so an update writes the leaf and never the key. The program checks that the update is the leaf after the signature's, the message covers it, and `Advance` stores it in the same transaction. A signer may skip leaves. Sign the last leaf only with a `Migrate` to another key: after it, the key never signs again.
+The account holds the lowest leaf that may sign, then the key. Every `Verify` carries its next state, the leaf after the one that signs, then the signature. The account's `state_len` is 4, which the program checks as the account is created, so the state is the leaf and never the key. The program checks that the next state is the leaf after the signature's, the message covers it, and `Advance` stores it in the same transaction. A signer may skip leaves. Sign the last leaf only with a `Migrate` to another key: after it, the key never signs again.
 
 | Code | Name | |
 |---|---|---|
