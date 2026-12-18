@@ -37,7 +37,7 @@ pub enum XmssError {
         feature = "idl",
         codama(error("The signature's leaf has signed before"))
     )]
-    LeafUsed,
+    LeafUsed = 0x100,
 }
 
 impl From<XmssError> for ProgramError {

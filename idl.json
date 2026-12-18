@@ -91,7 +91,7 @@
       {
         "kind": "errorNode",
         "name": "leafUsed",
-        "code": 0,
+        "code": 256,
         "message": "The signature's leaf has signed before"
       }
     ]
